@@ -11,28 +11,18 @@ fn rom_is_64_bytes_with_the_reset_vector_at_the_top() {
 
 #[test]
 fn rom_matches_a_fresh_assembly() {
-    let Ok(out) = std::process::Command::new("as65c816")
-        .args([
-            "build",
-            concat!(env!("CARGO_MANIFEST_DIR"), "/ipl/ipl.s"),
-            "-o",
-        ])
-        .arg(std::env::temp_dir().join("snes_rs_ipl_check.bin"))
-        .output()
-    else {
-        assert!(
-            std::env::var_os("REQUIRE_TEST_DATA").is_none(),
-            "as65c816 not installed"
-        );
-        eprintln!("SKIPPED: as65c816 not on PATH");
-        return;
-    };
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let built = std::fs::read(std::env::temp_dir().join("snes_rs_ipl_check.bin")).unwrap();
+    // The boot ROM bytes are checked in (`ipl/ipl.bin`) so the crate builds without the assembler;
+    // this test rebuilds them from `ipl/ipl.s` with the as65c816 library and compares.
+    use as65c816::{Options, assemble, diag::Diagnostics, source::MemoryLoader};
+    let source = include_str!("../ipl/ipl.s");
+    let mut files = MemoryLoader::new();
+    files.insert("ipl.s", source.as_bytes());
+    let mut diagnostics = Diagnostics::new();
+    let assembly = assemble("ipl.s", &files, &mut diagnostics, &Options::default());
+    assert!(assembly.succeeded(), "{diagnostics:?}");
+    let built: Vec<u8> = (0xFFC0..=0xFFFFu32)
+        .map(|a| assembly.image.byte_at(a).unwrap_or(0))
+        .collect();
     assert_eq!(built, spc700_dsp::apu::IPL);
 }
 

@@ -530,6 +530,7 @@ dependencies = [
 name = "spc700-dsp"
 version = "0.1.0"
 dependencies = [
+ "as65c816",
  "serde",
  "serde_json",
 ]
