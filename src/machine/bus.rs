@@ -335,6 +335,18 @@ impl Snes {
         v
     }
 
+    /// Read a byte without any side effect, for a debugger: WRAM and the cartridge answer; the
+    /// hardware registers (whose reads change state) and open bus give `None`.
+    pub fn peek(&self, addr: u32) -> Option<u8> {
+        if let Some(i) = Self::wram_index(addr) {
+            Some(self.wram[i])
+        } else if Self::is_register_area(addr) {
+            None
+        } else {
+            self.cart.read(addr)
+        }
+    }
+
     /// A write with no time charged.
     pub(super) fn write_nodelay(&mut self, addr: u32, value: u8) {
         self.open_bus = value;

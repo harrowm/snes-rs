@@ -37,3 +37,7 @@
 - **D17 Front end**: `snes-rs` binary (feature `gui`, default) with eframe + cpal; the testable parts (key map, resampler,
   save paths, frame conversion) are in `snes_rs::ui`. Battery RAM is `ROM.srm`, states `ROM.ss1..8`. Audio paces emulation
   when a device exists (50-200 ms queued), otherwise the wall clock at 60.0988 Hz.
+- **D18 Debugger**: library module `snes_rs::debug` (no window) so everything is unit-tested; the CPU is disassembled by
+  `m65c816::disasm`, the SPC700 by the `as65c816` library (a normal dependency, no CLI features). `Snes::peek` reads
+  without side effects (registers give `None`). Breakpoints stop *before* the instruction; the first instruction of a
+  run always executes so Continue moves on. Performance: about 570 frames/s (9.5x real time) in release on the dev Mac.

@@ -6,7 +6,7 @@ no coprocessor) and whose second job is to be a **showcase for the `m65c816` cra
 variant "for a SNES", a cycle-by-cycle `Bus` trait and a tiny SNES host in `tests/common/snes.rs`.
 This project is the real machine behind that host.
 
-Status: **draft v2 for review, nothing built yet.** Decided by the owner: MIT OR Apache-2.0 and clean room; we write
+Status: **M0-M9 done; M10 (SuperFX and stretch goals) in progress.** Decided by the owner: MIT OR Apache-2.0, clean room, our own sound crate, SuperFX after DKC. The milestone table below carries the per-milestone status.
 our own sound chip crate; `as65c816` is used wherever it can be (section 3a); `m65c816` and `as65c816` issues are
 raised on their GitHub repos as they turn up. Section 9 has what is still open.
 
@@ -179,16 +179,16 @@ Each ends with `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
 
 | M | Goal | Done when |
 |---|---|---|
-| **M0** | Setup: crate, CI (lint/test/coverage/badges), `fetch_tests.sh`, CLAUDE.md, docs skeleton, cart header parser + tests (synthetic ROMs built in tests, never real ones) | CI green, header parser at 100% line coverage |
-| **M1** | Memory map + clock + Bus: WRAM, LoROM/HiROM, SRAM, MEMSEL speeds, open bus, `$4210/$4211/$4212` basics, NMI/IRQ plumbing, reset/vectors | The m65c816 CPU suites (krom CPU, gilyon cputest, `op_timing_test`) pass **on our machine** instead of the tiny host. Instruction timing golden file matches |
-| **M2** | DMA + HDMA, hardware multiply/divide, WRAM port, joypad auto-read | DMA/HDMA test ROMs and unit tests pass; DMA timing checked against blargg/undisbeliever where available |
-| **M3** | PPU registers, VRAM/CGRAM/OAM access rules, BG modes 0-4 (DKC needs 1 and 3), sprites, scroll, priorities | PeterLemon BG/OBJ test ROMs match golden hashes; krom/undisbeliever visual tests rendered to PNG and reviewed by you |
-| **M4** | Windows, colour math, mosaic, H/V counters latch, IRQ timing, interlace/hi-res, mode 5/6/7 | gradient-test, window/colour-math tests, mode 7 tests |
-| **M5** | APU crate: SPC700 (all 256 opcodes, timers, IPL) | SingleStepTests/spc700 passes, gilyon `spctest`, PeterLemon SPC700 ROMs |
-| **M6** | S-DSP: BRR, envelopes, noise, pitch mod, echo/FIR, mixer; machine/APU port sync | blargg SPC/DSP tests (if obtainable), known-good WAV hash comparisons from `.spc` files, differential tests against `snes-apu` |
-| **M7** | **Donkey Kong Country boots and plays**: title, demo, a level, music, save/load SRAM | Golden-frame hashes at fixed frame counts of a scripted input run (local, ROM-gated); audio hash/length sanity |
-| **M8** | UI: egui window, cpal audio, input, save states, rewind-less pause/step, config | You can play it |
-| **M9** | Debugger and polish: disassembly view, VRAM/tile/palette/OAM viewers, trace log, breakpoints, performance (target >= 5x real time in release on your Mac) | |
+| **M0** | Setup: crate, CI (lint/test/coverage/badges), `fetch_tests.sh`, CLAUDE.md, docs skeleton, cart header parser + tests (synthetic ROMs built in tests, never real ones) | CI green, header parser at 100% line coverage | **Status: done** |
+| **M1** | Memory map + clock + Bus: WRAM, LoROM/HiROM, SRAM, MEMSEL speeds, open bus, `$4210/$4211/$4212` basics, NMI/IRQ plumbing, reset/vectors | The m65c816 CPU suites (krom CPU, gilyon cputest, `op_timing_test`) pass **on our machine** instead of the tiny host. Instruction timing golden file matches | **Status: done** |
+| **M2** | DMA + HDMA, hardware multiply/divide, WRAM port, joypad auto-read | DMA/HDMA test ROMs and unit tests pass; DMA timing checked against blargg/undisbeliever where available | **Status: done** |
+| **M3** | PPU registers, VRAM/CGRAM/OAM access rules, BG modes 0-4 (DKC needs 1 and 3), sprites, scroll, priorities | PeterLemon BG/OBJ test ROMs match golden hashes; krom/undisbeliever visual tests rendered to PNG and reviewed by you | **Status: done** |
+| **M4** | Windows, colour math, mosaic, H/V counters latch, IRQ timing, interlace/hi-res, mode 5/6/7 | gradient-test, window/colour-math tests, mode 7 tests | **Status: done (mode 7 incl. EXTBG, mosaic, hi-res, interlace; offset-per-tile and mid-line HDMA effects still open)** |
+| **M5** | APU crate: SPC700 (all 256 opcodes, timers, IPL) | SingleStepTests/spc700 passes, gilyon `spctest`, PeterLemon SPC700 ROMs | **Status: done (all 256 opcodes x 1000 SingleStepTests cases)** |
+| **M6** | S-DSP: BRR, envelopes, noise, pitch mod, echo/FIR, mixer; machine/APU port sync | blargg SPC/DSP tests (if obtainable), known-good WAV hash comparisons from `.spc` files, differential tests against `snes-apu` | **Status: done (blargg spc_timer/mem_access pass; spc_dsp6 echo calc open, V12)** |
+| **M7** | **Donkey Kong Country boots and plays**: title, demo, a level, music, save/load SRAM | Golden-frame hashes at fixed frame counts of a scripted input run (local, ROM-gated); audio hash/length sanity | **Status: done (DKC plays with sound)** |
+| **M8** | UI: egui window, cpal audio, input, save states, rewind-less pause/step, config | You can play it | **Status: done** |
+| **M9** | Debugger and polish: disassembly view, VRAM/tile/palette/OAM viewers, trace log, breakpoints, performance (target >= 5x real time in release on your Mac) | **Status: done (debugger library + windows; ~9.5x real time in release)** |
 | **M10** | Stretch: dot-accurate PPU, SuperFX (krom has 31 GSU ROMs), other mappers, PAL | |
 
 ## 6. Testing strategy

@@ -5,6 +5,7 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use eframe::egui;
 use snes_rs::cart::Cartridge;
+use snes_rs::debug::{self, Debugger, Stop};
 use snes_rs::machine::Console;
 use snes_rs::ui;
 use std::path::PathBuf;
@@ -43,6 +44,32 @@ struct App {
     slot: u8,
     status: String,
     last_sram_check: Instant,
+    debugger: Debugger,
+    windows: DebugWindows,
+    scratch: DebugScratch,
+}
+
+/// Which debug windows are open.
+#[derive(Default)]
+struct DebugWindows {
+    cpu: bool,
+    spc: bool,
+    memory: bool,
+    tiles: bool,
+    palette: bool,
+    sprites: bool,
+    trace: bool,
+}
+
+/// Text fields and textures the debug windows keep between frames.
+struct DebugScratch {
+    breakpoint: String,
+    memory_addr: String,
+    spc_addr: String,
+    bpp: u8,
+    palette: u8,
+    tiles: Option<egui::TextureHandle>,
+    palette_tex: Option<egui::TextureHandle>,
 }
 
 fn open_audio(queue: Arc<Mutex<Vec<f32>>>) -> Option<(cpal::Stream, u32)> {
@@ -100,6 +127,17 @@ impl App {
             slot: 1,
             status: "File > Open ROM, or drop a ROM on the window".into(),
             last_sram_check: Instant::now(),
+            debugger: Debugger::new(),
+            windows: DebugWindows::default(),
+            scratch: DebugScratch {
+                breakpoint: String::new(),
+                memory_addr: "7E0000".into(),
+                spc_addr: "0000".into(),
+                bpp: 4,
+                palette: 0,
+                tiles: None,
+                palette_tex: None,
+            },
         };
         if let Some(p) = rom {
             app.open(p);
@@ -132,6 +170,14 @@ impl App {
             && let Ok(rom) = <[u8; 64]>::try_from(rom.as_slice())
         {
             console.snes.set_apu_boot_rom(rom);
+        }
+        self.debugger.symbols.clear();
+        if let Ok(text) = std::fs::read_to_string(path.with_extension("sym")) {
+            let n = self.debugger.load_symbols(&text);
+            eprintln!(
+                "snes-rs: {n} labels from {}",
+                path.with_extension("sym").display()
+            );
         }
         let sram_saved = console.snes.cart.sram().to_vec();
         self.status = console.snes.cart.header.title.clone();
@@ -213,7 +259,22 @@ impl App {
         }
         for _ in 0..frames {
             g.console.snes.joypads.pads[0] = held;
-            g.console.run_frame();
+            if self.debugger.breakpoints.is_empty() && !self.debugger.tracing {
+                g.console.run_frame();
+            } else {
+                // Instruction by instruction, so breakpoints and the trace see every one.
+                let frame = g.console.snes.beam.frames;
+                while g.console.snes.beam.frames == frame {
+                    if let Stop::Breakpoint(pc) = self.debugger.run(&mut g.console, 1_000) {
+                        self.paused = true;
+                        self.status = format!("breakpoint at {pc:06X}");
+                        break;
+                    }
+                }
+                if self.paused {
+                    break;
+                }
+            }
             let samples = std::mem::take(&mut g.console.snes.apu.io.samples);
             if let Some(r) = &mut self.resampler {
                 let mut q = self.audio.lock().unwrap();
@@ -224,6 +285,222 @@ impl App {
             self.last_sram_check = Instant::now();
             self.save_sram();
         }
+    }
+}
+
+fn parse_hex(text: &str) -> Option<u32> {
+    u32::from_str_radix(
+        text.trim().trim_start_matches('$').trim_start_matches("0x"),
+        16,
+    )
+    .ok()
+}
+
+fn texture_of(frame: &snes_rs::machine::ppu::Frame) -> egui::ColorImage {
+    egui::ColorImage::from_rgba_unmultiplied([frame.width, frame.height], &ui::rgba(frame))
+}
+
+impl App {
+    fn debug_windows(&mut self, ctx: &egui::Context) {
+        let Some(g) = &mut self.game else { return };
+        let dbg = &mut self.debugger;
+        let sc = &mut self.scratch;
+        let paused = &mut self.paused;
+        let mono = |t: String| egui::RichText::new(t).monospace();
+
+        egui::Window::new("CPU")
+            .open(&mut self.windows.cpu)
+            .show(ctx, |ui| {
+                ui.label(mono(debug::registers(&g.console)));
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(if *paused { "Continue" } else { "Pause" })
+                        .clicked()
+                    {
+                        *paused = !*paused;
+                    }
+                    if ui.button("Step").clicked() {
+                        *paused = true;
+                        dbg.step(&mut g.console);
+                    }
+                    if ui.button("Step over frame").clicked() {
+                        *paused = true;
+                        g.console.run_frame();
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Breakpoint $");
+                    ui.text_edit_singleline(&mut sc.breakpoint);
+                    if ui.button("Add").clicked()
+                        && let Some(a) = parse_hex(&sc.breakpoint)
+                    {
+                        dbg.breakpoints.insert(a & 0xFF_FFFF);
+                    }
+                });
+                let mut remove = None;
+                ui.horizontal_wrapped(|ui| {
+                    for b in &dbg.breakpoints {
+                        if ui.small_button(format!("{b:06X} x")).clicked() {
+                            remove = Some(*b);
+                        }
+                    }
+                });
+                if let Some(b) = remove {
+                    dbg.breakpoints.remove(&b);
+                }
+                ui.separator();
+                let r = &g.console.cpu.regs;
+                for l in debug::disassemble_cpu(&g.console.snes, r.pc24(), r.m8(), r.x8(), 16) {
+                    let bytes: Vec<String> = l.bytes.iter().map(|b| format!("{b:02X}")).collect();
+                    let label = dbg
+                        .label(l.address)
+                        .map(|n| format!("{n}:"))
+                        .unwrap_or_default();
+                    let mark = if dbg.breakpoints.contains(&l.address) {
+                        "*"
+                    } else {
+                        " "
+                    };
+                    ui.label(mono(format!(
+                        "{mark}{:06X}  {:<9} {}{}",
+                        l.address,
+                        bytes.join(" "),
+                        l.text,
+                        if label.is_empty() {
+                            String::new()
+                        } else {
+                            format!("   ; {label}")
+                        }
+                    )));
+                }
+                ui.separator();
+                ui.checkbox(&mut dbg.tracing, "Record a trace (slower)");
+            });
+
+        egui::Window::new("SPC700")
+            .open(&mut self.windows.spc)
+            .show(ctx, |ui| {
+                ui.label(mono(debug::spc_registers(&g.console.snes.apu)));
+                ui.horizontal(|ui| {
+                    ui.label("From $");
+                    ui.text_edit_singleline(&mut sc.spc_addr);
+                });
+                let addr = parse_hex(&sc.spc_addr).map_or(g.console.snes.apu.smp.pc, |a| a as u16);
+                for l in debug::disassemble_spc(&g.console.snes.apu, addr, 16) {
+                    let bytes: Vec<String> = l.bytes.iter().map(|b| format!("{b:02X}")).collect();
+                    ui.label(mono(format!(
+                        "{:04X}  {:<9} {}",
+                        l.address,
+                        bytes.join(" "),
+                        l.text
+                    )));
+                }
+            });
+
+        egui::Window::new("Memory")
+            .open(&mut self.windows.memory)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Address $");
+                    ui.text_edit_singleline(&mut sc.memory_addr);
+                });
+                let addr = parse_hex(&sc.memory_addr).unwrap_or(0);
+                for row in debug::hex_dump(&g.console.snes, addr, 256) {
+                    ui.label(mono(row));
+                }
+            });
+
+        egui::Window::new("VRAM tiles")
+            .open(&mut self.windows.tiles)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    for b in [2u8, 4, 8] {
+                        ui.radio_value(&mut sc.bpp, b, format!("{b} bpp"));
+                    }
+                    ui.add(egui::Slider::new(&mut sc.palette, 0..=15).text("palette"));
+                });
+                let image = texture_of(&debug::tile_sheet(&g.console.snes.ppu, sc.bpp, sc.palette));
+                let t = match &mut sc.tiles {
+                    Some(t) => {
+                        t.set(image, egui::TextureOptions::NEAREST);
+                        t
+                    }
+                    None => sc.tiles.insert(ctx.load_texture(
+                        "tiles",
+                        image,
+                        egui::TextureOptions::NEAREST,
+                    )),
+                };
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.image((t.id(), t.resolution_vec2() * 3.0));
+                });
+            });
+
+        egui::Window::new("Palette")
+            .open(&mut self.windows.palette)
+            .show(ctx, |ui| {
+                let image = texture_of(&debug::palette_sheet(&g.console.snes.ppu, 16));
+                let t = match &mut sc.palette_tex {
+                    Some(t) => {
+                        t.set(image, egui::TextureOptions::NEAREST);
+                        t
+                    }
+                    None => sc.palette_tex.insert(ctx.load_texture(
+                        "palette",
+                        image,
+                        egui::TextureOptions::NEAREST,
+                    )),
+                };
+                ui.image((t.id(), t.resolution_vec2()));
+            });
+
+        egui::Window::new("Sprites")
+            .open(&mut self.windows.sprites)
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.label(mono(
+                        "  # |    x   y | tile nt pal pri | flip | size".into(),
+                    ));
+                    for s in debug::sprites(&g.console.snes.ppu)
+                        .into_iter()
+                        .filter(|s| s.y < 0xE0)
+                    {
+                        ui.label(mono(format!(
+                            "{:3} | {:4} {:3} | {:4} {:2} {:3} {:3} | {}{}   | {}x{}",
+                            s.index,
+                            s.x,
+                            s.y,
+                            s.tile,
+                            s.name_table,
+                            s.palette,
+                            s.priority,
+                            if s.h_flip { 'H' } else { '.' },
+                            if s.v_flip { 'V' } else { '.' },
+                            s.width,
+                            s.height
+                        )));
+                    }
+                });
+            });
+
+        egui::Window::new("Trace")
+            .open(&mut self.windows.trace)
+            .show(ctx, |ui| {
+                if !dbg.tracing {
+                    ui.label("Turn on 'Record a trace' in the CPU window.");
+                }
+                if ui.button("Clear").clicked() {
+                    dbg.trace.clear();
+                }
+                let text: String = dbg
+                    .trace
+                    .iter()
+                    .rev()
+                    .take(200)
+                    .map(|t| format!("{t}\n"))
+                    .collect();
+                egui::ScrollArea::vertical().show(ui, |ui| ui.label(mono(text)));
+            });
     }
 }
 
@@ -347,6 +624,15 @@ impl eframe::App for App {
                         ui.close();
                     }
                 });
+                ui.menu_button("Debug", |ui| {
+                    ui.checkbox(&mut self.windows.cpu, "CPU and disassembly");
+                    ui.checkbox(&mut self.windows.spc, "SPC700");
+                    ui.checkbox(&mut self.windows.memory, "Memory");
+                    ui.checkbox(&mut self.windows.tiles, "VRAM tiles");
+                    ui.checkbox(&mut self.windows.palette, "Palette");
+                    ui.checkbox(&mut self.windows.sprites, "Sprites");
+                    ui.checkbox(&mut self.windows.trace, "Trace");
+                });
                 ui.label(format!(
                     "{}{}   slot {}",
                     self.status,
@@ -355,6 +641,7 @@ impl eframe::App for App {
                 ));
             });
         });
+        self.debug_windows(ctx);
         egui::CentralPanel::default().show(root, |ui| {
             if let (Some(t), Some(_)) = (&self.texture, &self.game) {
                 let size = t.resolution_vec2();

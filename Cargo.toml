@@ -26,6 +26,7 @@ path = "src/bin/snes-rs.rs"
 required-features = ["gui"]
 
 [dependencies]
+as65c816 = { version = "0.9.7", default-features = false }
 eframe = { version = "0.38", optional = true }
 cpal = { version = "0.18", optional = true }
 rfd = { version = "0.18", optional = true }
@@ -35,7 +36,6 @@ spc700-dsp = { path = "apu", version = "0.1.0", features = ["serde"] }
 postcard = { version = "1", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
-as65c816 = { version = "0.9.7", default-features = false }
 proptest = "1"
 png = "0.17"
 

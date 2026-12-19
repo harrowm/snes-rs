@@ -61,7 +61,7 @@ impl Ppu {
 
     /// One pixel (colour index 0-255) of a tile in `bpp` bit planes; `row`/`col` are 0-7 in the tile
     /// as drawn (flips already applied). `base` is the tile's first word.
-    fn tile_pixel(&self, base: usize, bpp: u8, row: usize, col: usize) -> u8 {
+    pub(crate) fn tile_pixel(&self, base: usize, bpp: u8, row: usize, col: usize) -> u8 {
         let bit = 7 - col;
         let mut v = 0u8;
         for pair in 0..bpp / 2 {
@@ -330,7 +330,7 @@ impl Ppu {
     }
 
     /// OAM entry `i` decoded for OBSEL size select `sel`.
-    fn sprite(&self, i: usize, sel: u8) -> Sprite {
+    pub(crate) fn sprite(&self, i: usize, sel: u8) -> Sprite {
         let b = &self.oam.bytes;
         let hi = b[0x200 + i / 4] >> ((i % 4) * 2);
         let (w, h) = sprite_dims(sel, hi & 2 != 0);
@@ -528,13 +528,13 @@ impl Ppu {
 
 /// A sprite as decoded from OAM; `line` is its row on the current scanline.
 #[derive(Clone, Copy)]
-struct Sprite {
-    x: i32,
-    y: u8,
-    tile: u8,
-    attr: u8,
-    w: usize,
-    h: usize,
+pub(crate) struct Sprite {
+    pub(crate) x: i32,
+    pub(crate) y: u8,
+    pub(crate) tile: u8,
+    pub(crate) attr: u8,
+    pub(crate) w: usize,
+    pub(crate) h: usize,
     line: usize,
 }
 

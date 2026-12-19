@@ -11,3 +11,21 @@ Licence MIT OR Apache-2.0; clean room. See `plan.md` for the plan and progress. 
 ./scripts/fetch_tests.sh   # test ROMs into games/tests (git-ignored)
 cargo test --workspace
 ```
+
+## Playing
+
+```sh
+cargo run --release -- path/to/game.sfc     # window, sound, keyboard
+```
+
+Arrows = D-pad, Z/X = B/A, A/S = Y/X, Q/W = L/R, Enter = Start, Backspace = Select; F5/F7 save/load a state
+(slots 1-8), P pauses, F11 is full screen. Battery RAM is kept beside the ROM as `game.srm`. The **Debug**
+menu opens the CPU (disassembly, step, breakpoints, trace), SPC700, memory, VRAM tile, palette and sprite
+windows; a `game.sym` beside the ROM supplies labels. `cargo build --no-default-features` builds just the library.
+
+## Status
+
+Donkey Kong Country boots, plays and makes sound at about 9x real time in a release build. The CPU suites
+(krom, gilyon, op_timing), the SPC700 single-step suite (256 opcodes x 1000 cases), blargg's SPC timer and
+memory-timing ROMs and a set of krom PPU screenshots pass; see `plan.md` for the milestone list and
+`docs/verify.md` for what is still unconfirmed.
