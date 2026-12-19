@@ -15,10 +15,24 @@ exclude = [".github", ".cargo", "badges", "games", "roms", "testdata", "scripts"
 [workspace]
 members = ["apu"]
 
+[features]
+# The window is on by default; library users can opt out with `default-features = false`.
+default = ["gui"]
+gui = ["dep:eframe", "dep:cpal", "dep:rfd"]
+
+[[bin]]
+name = "snes-rs"
+path = "src/bin/snes-rs.rs"
+required-features = ["gui"]
+
 [dependencies]
+eframe = { version = "0.38", optional = true }
+cpal = { version = "0.18", optional = true }
+rfd = { version = "0.18", optional = true }
 m65c816 = { version = "0.2.5", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
-spc700-dsp = { path = "apu", version = "0.1.0" }
+spc700-dsp = { path = "apu", version = "0.1.0", features = ["serde"] }
+postcard = { version = "1", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 as65c816 = { version = "0.9.7", default-features = false }

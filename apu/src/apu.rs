@@ -49,12 +49,33 @@ impl Timer {
     }
 }
 
+/// Serialises fixed-size byte arrays longer than serde's built-in limit of 32.
+#[cfg(feature = "serde")]
+mod byte_array {
+    use alloc::vec::Vec;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer, const N: usize>(a: &[u8; N], s: S) -> Result<S::Ok, S::Error> {
+        a.as_slice().serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>, const N: usize>(
+        d: D,
+    ) -> Result<[u8; N], D::Error> {
+        let v = Vec::<u8>::deserialize(d)?;
+        <[u8; N]>::try_from(v.as_slice())
+            .map_err(|_| serde::de::Error::invalid_length(v.len(), &"a byte array"))
+    }
+}
+
 /// Everything on the SPC700's bus.
 #[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Io {
     pub ram: Vec<u8>,
     pub ipl_enabled: bool,
     /// The boot ROM image (ours by default; a real dump can be swapped in with [`Apu::set_ipl`]).
+    #[cfg_attr(feature = "serde", serde(skip, default = "default_ipl"))]
     pub ipl: [u8; 64],
     /// Last values the main CPU wrote (the SPC700 reads these at `$F4-$F7`).
     pub from_cpu: [u8; 4],
@@ -62,6 +83,7 @@ pub struct Io {
     pub to_cpu: [u8; 4],
     pub timers: [Timer; 3],
     pub dsp_addr: u8,
+    #[cfg_attr(feature = "serde", serde(with = "byte_array"))]
     pub dsp_regs: [u8; 128],
     pub dsp: Dsp,
     /// Stereo samples made and not yet taken by the host.
@@ -161,7 +183,13 @@ impl Bus for Io {
     }
 }
 
+#[cfg(feature = "serde")]
+fn default_ipl() -> [u8; 64] {
+    IPL
+}
+
 #[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Apu {
     pub smp: Smp,
     pub io: Io,

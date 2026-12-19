@@ -110,3 +110,22 @@ fn the_title_music_is_audible_and_not_clipping() {
     assert!(nonzero * 2 > total, "mostly silent: {nonzero}/{total}");
     assert!(peak > 2000, "too quiet: peak {peak}");
 }
+
+#[test]
+fn a_saved_state_resumes_the_game_identically() {
+    let Some(mut a) = console() else {
+        return;
+    };
+    run_to(&mut a, 900);
+    let state = a.save_state();
+    for _ in 0..60 {
+        a.run_frame();
+    }
+    let expected = (hash(&a), a.snes.apu.io.samples.len());
+    let mut b = console().unwrap();
+    b.load_state(&state).unwrap();
+    for _ in 0..60 {
+        b.run_frame();
+    }
+    assert_eq!((hash(&b), b.snes.apu.io.samples.len()), expected);
+}

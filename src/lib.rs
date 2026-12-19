@@ -3,3 +3,4 @@
 //! Layers: `machine` (the console, which is the CPU's bus) over `m65c816`; `cart` (ROM images).
 pub mod cart;
 pub mod machine;
+pub mod ui;

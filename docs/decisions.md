@@ -31,3 +31,9 @@
   hi-res output the even column is the sub screen, the odd column the main screen with colour math applied.
 - **D15 krom screenshots as oracles**: several are the author's source art (the Moogle's grey is not what the PPU produces) or
   depend on input/time (RotZoom, StarWars, Mosaic), so the ratchet uses a channel tolerance of 12 and records per-ROM minimums.
+- **D16 Save states**: serde + postcard of every mutable field (CPU, WRAM, PPU, DMA, APU, beam, battery RAM). The ROM and the
+  boot ROM are not stored; a state records the cartridge title and checksum and refuses a different game. The `spc700-dsp`
+  crate has a `serde` feature for this.
+- **D17 Front end**: `snes-rs` binary (feature `gui`, default) with eframe + cpal; the testable parts (key map, resampler,
+  save paths, frame conversion) are in `snes_rs::ui`. Battery RAM is `ROM.srm`, states `ROM.ss1..8`. Audio paces emulation
+  when a device exists (50-200 ms queued), otherwise the wall clock at 60.0988 Hz.

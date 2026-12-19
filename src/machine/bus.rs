@@ -44,19 +44,19 @@ pub struct Snes {
     /// The sound system behind the four ports at `$2140-$2143`.
     pub apu: spc700_dsp::Apu,
     /// Master clocks run so far, to pace the APU's own 1.024 MHz clock against.
-    apu_master: u64,
+    pub(super) apu_master: u64,
     pub dma: Dma,
     pub joypads: Joypads,
     /// Master clocks the CPU is held for by HDMA, to be added to the clock as it moves.
     pub(super) stall: u64,
     /// When the auto-joypad read finishes, if one is running.
-    auto_joypad_end: Option<u64>,
-    wram_addr: u32,
+    pub(super) auto_joypad_end: Option<u64>,
+    pub(super) wram_addr: u32,
     /// The last value on the data bus, returned for reads nothing answers.
     pub open_bus: u8,
-    nmi_flag: bool,
-    nmi_edge: bool,
-    irq_flag: bool,
+    pub(super) nmi_flag: bool,
+    pub(super) nmi_edge: bool,
+    pub(super) irq_flag: bool,
 }
 
 impl Snes {

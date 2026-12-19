@@ -5,6 +5,7 @@ pub mod cpu_io;
 pub mod dma;
 pub mod joypad;
 pub mod ppu;
+pub mod state;
 
 pub use bus::Snes;
 
