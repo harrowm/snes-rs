@@ -11,7 +11,7 @@ use snes_rs::cart::Cartridge;
 use snes_rs::machine::Console;
 
 fn run(rom: &str, frames: u32) -> Option<(Console, u32)> {
-    let image = common::data(&format!("games/tests/blargg/{rom}"))?;
+    let image = common::data(&format!("games/tests/higan/blargg-spc-6/{rom}"))?;
     let mut c = Console::new(Cartridge::from_image(&image).unwrap());
     let real = std::fs::read(common::root("roms/spc700.rom"))
         .ok()

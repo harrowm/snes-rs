@@ -287,3 +287,30 @@ fn run_frame_advances_exactly_one_frame() {
     c.run_frame();
     assert_eq!(c.snes.beam.frames, 2);
 }
+
+#[test]
+fn oam_address_returns_to_its_register_value_at_the_start_of_vblank() {
+    // Set OAMADD to word 5, push three bytes through $2104 on a visible line (they advance the
+    // address though they cannot be stored), then wait for vblank: two more bytes must land at
+    // the byte address the register says (10), not wherever the address had wandered to.
+    let c = run(&format!(
+        "{START}
+        lda #$0F
+        sta $2100
+        lda #$05
+        sta $2102
+        stz $2103
+        lda #$11
+        sta $2104
+        sta $2104
+        sta $2104
+wait:   lda $4210
+        bpl wait
+        lda #$AA
+        sta $2104
+        lda #$BB
+        sta $2104
+        stp"
+    ));
+    assert_eq!(&c.snes.ppu.oam.bytes[10..12], &[0xAA, 0xBB]);
+}

@@ -147,6 +147,10 @@ impl Snes {
         let hit = |at: u64| h0 <= at && at < h1;
         if hit(NMI_AT) {
             if v == self.vblank_start() {
+                // The sprite memory address goes back to the `$2102/3` value (screen on only).
+                if !self.ppu.forced_blank() {
+                    self.ppu.oam.reload_address();
+                }
                 self.set_nmi_flag(true);
             } else if v == 0 {
                 self.set_nmi_flag(false);

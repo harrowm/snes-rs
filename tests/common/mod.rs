@@ -30,3 +30,14 @@ pub fn data(rel: &str) -> Option<Vec<u8>> {
         }
     }
 }
+
+/// Read a file that can never be fetched (a commercial game): say SKIPPED if it is not there,
+/// even when `REQUIRE_TEST_DATA` is set.
+#[allow(dead_code)]
+pub fn optional(rel: &str) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(root(rel)).ok();
+    if bytes.is_none() {
+        eprintln!("SKIPPED: {rel} is not present (games are never committed)");
+    }
+    bytes
+}
