@@ -344,4 +344,101 @@ mod tests {
             }
         }
     }
+
+    /// A LoROM image whose header says Super FX (chipset `$15`), 32 KiB of RAM by default.
+    fn gsu_cart() -> Cartridge {
+        let mut rom = make(Layout::LoRom, 0x10000, "GSU TEST", 0);
+        rom[0x7FC0 + 0x16] = 0x15;
+        for (i, b) in rom.iter_mut().enumerate().take(0x7000) {
+            *b = (i % 251) as u8;
+        }
+        Cartridge::from_image(&rom).unwrap()
+    }
+
+    #[test]
+    fn a_super_fx_cartridge_has_32k_of_ram_and_a_chip() {
+        let c = gsu_cart();
+        assert!(c.header.gsu);
+        assert_eq!(c.sram().len(), 32 * 1024);
+        assert!(c.gsu.is_some());
+        assert!(!c.gsu_irq());
+    }
+
+    #[test]
+    fn super_fx_ram_is_at_70_and_mirrored_at_6000() {
+        let mut c = gsu_cart();
+        assert!(c.write(0x70_0010, 0xAB));
+        assert_eq!(c.read(0x70_0010), Some(0xAB));
+        assert_eq!(
+            c.read(0x00_6010),
+            Some(0xAB),
+            "first 8 KiB mirrored at $6000"
+        );
+        assert_eq!(c.read(0x80_6010), Some(0xAB));
+        assert!(c.write(0x71_0000, 0xCD));
+        assert_eq!(c.read(0xF1_0000), Some(0xCD), "$F0-$F1 mirror $70-$71");
+        assert_eq!(
+            c.read(0x30_0000),
+            None,
+            "banks below $6000 are not cartridge"
+        );
+        assert!(!c.write(0x00_8000, 1), "ROM is not writable");
+    }
+
+    #[test]
+    fn super_fx_rom_has_a_lorom_and_a_hirom_view() {
+        let c = gsu_cart();
+        // LoROM: bank 0 offset $8000 is ROM byte 0; HiROM view: bank $40 offset 0 is ROM byte 0 too.
+        assert_eq!(c.read(0x00_8005), Some(5));
+        assert_eq!(c.read(0x40_0005), Some(5));
+        assert_eq!(c.read(0xC0_0005), Some(5), "mirrored at $C0");
+        assert_eq!(c.read(0x00_4000), None, "no ROM below $8000 for the SNES");
+    }
+
+    #[test]
+    fn while_the_chip_runs_the_snes_cannot_use_its_buses() {
+        let mut c = gsu_cart();
+        c.write(0x70_0000, 7);
+        {
+            let g = c.gsu.as_mut().unwrap();
+            g.write(0x303A, 0x18); // RON | RAN
+            g.go = true;
+        }
+        assert_eq!(c.read(0x70_0000), None, "RAM is busy");
+        assert!(!c.write(0x70_0000, 9));
+        assert_eq!(
+            c.read(0x00_FFEA),
+            Some(0x08),
+            "ROM shows the vector pattern"
+        );
+        c.gsu.as_mut().unwrap().go = false;
+        assert_eq!(c.read(0x70_0000), Some(7));
+    }
+
+    #[test]
+    fn run_gsu_clocks_the_chip_and_raises_its_interrupt() {
+        let mut rom = make(Layout::LoRom, 0x10000, "GSU RUN", 0);
+        rom[0x7FC0 + 0x16] = 0x15;
+        rom[0] = 0x00; // STOP at $8000
+        rom[1] = 0x01;
+        let mut c = Cartridge::from_image(&rom).unwrap();
+        {
+            let g = c.gsu.as_mut().unwrap();
+            g.write(0x303A, 0x18);
+            g.write(0x301E, 0x00);
+            g.write(0x301F, 0x80);
+        }
+        c.run_gsu(100);
+        assert!(!c.gsu.as_ref().unwrap().go);
+        assert!(c.gsu_irq());
+        c.gsu.as_mut().unwrap().write(0x3037, 0x80); // mask it
+        assert!(!c.gsu_irq());
+    }
+
+    #[test]
+    fn an_ordinary_cartridge_has_no_chip() {
+        let mut c = patterned(Layout::LoRom, 0x10000, 0);
+        assert!(c.gsu.is_none() && !c.gsu_irq());
+        c.run_gsu(1000); // does nothing
+    }
 }

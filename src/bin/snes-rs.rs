@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 const USAGE: &str = "Usage: snes-rs [ROM.sfc]
 
-  Keys: arrows = D-pad, Z/X = B/A, A/S = Y/X, Q/W = L/R, Enter = Start, Backspace = Select
+  Keys: F1 shows all of them and Input > Controller keys changes them. Defaults: arrows = D-pad, Z/X = B/A, A/S = Y/X, Q/W = L/R, Enter = Start, Backspace = Select
         F5 = save state, F7 = load state, 1-8 = choose slot, P = pause, F11 = full screen
   Battery RAM is kept beside the ROM as ROM.srm, save states as ROM.ss1 .. ROM.ss8.
 
@@ -45,6 +45,15 @@ struct App {
     status: String,
     last_sram_check: Instant,
     debugger: Debugger,
+    keymap: ui::KeyMap,
+    help_open: bool,
+    about_open: bool,
+    hud: bool,
+    fps: f64,
+    fps_frames: u32,
+    fps_since: Instant,
+    keys_open: bool,
+    capturing: Option<u16>,
     windows: DebugWindows,
     scratch: DebugScratch,
 }
@@ -128,6 +137,15 @@ impl App {
             status: "File > Open ROM, or drop a ROM on the window".into(),
             last_sram_check: Instant::now(),
             debugger: Debugger::new(),
+            keymap: ui::KeyMap::default(),
+            help_open: false,
+            about_open: false,
+            hud: false,
+            fps: 0.0,
+            fps_frames: 0,
+            fps_since: Instant::now(),
+            keys_open: false,
+            capturing: None,
             windows: DebugWindows::default(),
             scratch: DebugScratch {
                 breakpoint: String::new(),
@@ -221,13 +239,8 @@ impl App {
         };
     }
 
-    fn held_buttons(ctx: &egui::Context) -> u16 {
-        ctx.input(|i| {
-            i.keys_down
-                .iter()
-                .filter_map(|k| ui::button_for_key(k.name()))
-                .fold(0, |a, b| a | b)
-        })
+    fn held_buttons(&self, ctx: &egui::Context) -> u16 {
+        ctx.input(|i| self.keymap.held(i.keys_down.iter().map(|k| k.name())))
     }
 
     /// Run the frames real time calls for and hand the sound to the audio device.
@@ -235,7 +248,7 @@ impl App {
         let now = Instant::now();
         self.debt += (now - self.last).min(Duration::from_millis(100));
         self.last = now;
-        let held = Self::held_buttons(ctx);
+        let held = self.held_buttons(ctx);
         let Some(g) = &mut self.game else { return };
         if self.paused {
             self.debt = Duration::ZERO;
@@ -259,6 +272,7 @@ impl App {
         }
         for _ in 0..frames {
             g.console.snes.joypads.pads[0] = held;
+            self.fps_frames += 1;
             if self.debugger.breakpoints.is_empty() && !self.debugger.tracing {
                 g.console.run_frame();
             } else {
@@ -281,11 +295,48 @@ impl App {
                 r.process(&samples, &mut q);
             }
         }
+        let span = self.fps_since.elapsed();
+        if span >= Duration::from_millis(500) {
+            self.fps = f64::from(self.fps_frames) / span.as_secs_f64();
+            self.fps_frames = 0;
+            self.fps_since = Instant::now();
+        }
         if self.last_sram_check.elapsed() > Duration::from_secs(5) {
             self.last_sram_check = Instant::now();
             self.save_sram();
         }
     }
+}
+
+/// Show `body` in its own operating-system window while `open`; closing the window clears `open`.
+fn viewport(
+    ctx: &egui::Context,
+    open: &mut bool,
+    id: &str,
+    title: &str,
+    size: [f32; 2],
+    body: impl FnOnce(&mut egui::Ui),
+) {
+    if !*open {
+        return;
+    }
+    let mut close = false;
+    let mut body = Some(body);
+    ctx.show_viewport_immediate(
+        egui::ViewportId::from_hash_of(id),
+        egui::ViewportBuilder::default()
+            .with_title(title)
+            .with_inner_size(size),
+        |ui, _class| {
+            close = ui.input(|i| i.viewport().close_requested());
+            if let Some(body) = body.take() {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    egui::ScrollArea::both().show(ui, body);
+                });
+            }
+        },
+    );
+    *open &= !close;
 }
 
 fn parse_hex(text: &str) -> Option<u32> {
@@ -301,6 +352,124 @@ fn texture_of(frame: &snes_rs::machine::ppu::Frame) -> egui::ColorImage {
 }
 
 impl App {
+    /// The Help window (F1) and the controller key-map window.
+    fn help_windows(&mut self, ctx: &egui::Context) {
+        let keymap = &mut self.keymap;
+        viewport(
+            ctx,
+            &mut self.help_open,
+            "help",
+            "snes-rs help",
+            [560.0, 520.0],
+            |ui| {
+                ui.heading("Controller");
+                egui::Grid::new("pad").striped(true).show(ui, |ui| {
+                    for (b, name) in ui::PAD_BUTTONS {
+                        ui.label(name);
+                        ui.label(keymap.keys_for(b).join(", "));
+                        ui.end_row();
+                    }
+                });
+                ui.label("Change these in Input > Controller keys.");
+                ui.separator();
+                ui.heading("Other keys");
+                egui::Grid::new("hot").striped(true).show(ui, |ui| {
+                    for (k, what) in ui::HOTKEYS {
+                        ui.label(egui::RichText::new(k).strong());
+                        ui.label(what);
+                        ui.end_row();
+                    }
+                });
+                ui.separator();
+                ui.label("The Debug menu opens the debugger windows, each in its own window.");
+                ui.label("Battery RAM is saved beside the ROM as game.srm; save states as game.ss1 to game.ss8.");
+            },
+        );
+
+        viewport(
+            ctx,
+            &mut self.about_open,
+            "about",
+            "About snes-rs",
+            [480.0, 360.0],
+            |ui| {
+                ui.heading("snes-rs");
+                ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
+                ui.label(
+                "A cycle-accurate Super Nintendo emulator in Rust, built on the m65c816 CPU crate \
+                 as a showcase for it and for the as65c816 assembler.",
+            );
+                ui.hyperlink_to(
+                    "github.com/harrowm/snes-rs",
+                    "https://github.com/harrowm/snes-rs",
+                );
+                ui.separator();
+                ui.label(egui::RichText::new("Licence").strong());
+                ui.label("MIT or Apache-2.0, at your option. Written clean room: no other emulator's source was read.");
+                ui.separator();
+                ui.label(egui::RichText::new("Built with").strong());
+                ui.label("m65c816 (65C816 CPU), as65c816 (assembler, used for test ROMs and the sound boot ROM), spc700-dsp and superfx-gsu (our own sound and graphics chip crates), egui/eframe, cpal.");
+                ui.label("Test ROMs by krom (PeterLemon), blargg, gilyon, undisbeliever and others; no game is included.");
+            },
+        );
+
+        let capturing = &mut self.capturing;
+        viewport(
+            ctx,
+            &mut self.keys_open,
+            "keys",
+            "Controller keys",
+            [420.0, 460.0],
+            |ui| {
+                // While waiting for a key, the next key press binds it (Esc cancels).
+                if let Some(button) = *capturing {
+                    let pressed = ui.input(|i| {
+                        i.events.iter().find_map(|e| match e {
+                            egui::Event::Key {
+                                key, pressed: true, ..
+                            } => Some(*key),
+                            _ => None,
+                        })
+                    });
+                    if let Some(key) = pressed {
+                        if key != egui::Key::Escape {
+                            keymap.bind(button, key.name());
+                        }
+                        *capturing = None;
+                    }
+                }
+                ui.label("Click Set, then press the key to use. Click a key's name to remove it.");
+                ui.separator();
+                for (b, name) in ui::PAD_BUTTONS {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(name).strong());
+                        for k in keymap
+                            .keys_for(b)
+                            .into_iter()
+                            .map(str::to_string)
+                            .collect::<Vec<_>>()
+                        {
+                            if ui.small_button(&k).clicked() {
+                                keymap.unbind(&k);
+                            }
+                        }
+                        let waiting = *capturing == Some(b);
+                        if ui
+                            .button(if waiting { "press a key..." } else { "Set" })
+                            .clicked()
+                        {
+                            *capturing = Some(b);
+                        }
+                    });
+                }
+                ui.separator();
+                if ui.button("Restore defaults").clicked() {
+                    *keymap = ui::KeyMap::default();
+                }
+            },
+        );
+    }
+
     fn debug_windows(&mut self, ctx: &egui::Context) {
         let Some(g) = &mut self.game else { return };
         let dbg = &mut self.debugger;
@@ -308,9 +477,13 @@ impl App {
         let paused = &mut self.paused;
         let mono = |t: String| egui::RichText::new(t).monospace();
 
-        egui::Window::new("CPU")
-            .open(&mut self.windows.cpu)
-            .show(ctx, |ui| {
+        viewport(
+            ctx,
+            &mut self.windows.cpu,
+            "cpu",
+            "CPU",
+            [600.0, 560.0],
+            |ui| {
                 ui.label(mono(debug::registers(&g.console)));
                 ui.horizontal(|ui| {
                     if ui
@@ -375,11 +548,16 @@ impl App {
                 }
                 ui.separator();
                 ui.checkbox(&mut dbg.tracing, "Record a trace (slower)");
-            });
+            },
+        );
 
-        egui::Window::new("SPC700")
-            .open(&mut self.windows.spc)
-            .show(ctx, |ui| {
+        viewport(
+            ctx,
+            &mut self.windows.spc,
+            "spc",
+            "SPC700",
+            [520.0, 440.0],
+            |ui| {
                 ui.label(mono(debug::spc_registers(&g.console.snes.apu)));
                 ui.horizontal(|ui| {
                     ui.label("From $");
@@ -395,11 +573,16 @@ impl App {
                         l.text
                     )));
                 }
-            });
+            },
+        );
 
-        egui::Window::new("Memory")
-            .open(&mut self.windows.memory)
-            .show(ctx, |ui| {
+        viewport(
+            ctx,
+            &mut self.windows.memory,
+            "memory",
+            "Memory",
+            [560.0, 520.0],
+            |ui| {
                 ui.horizontal(|ui| {
                     ui.label("Address $");
                     ui.text_edit_singleline(&mut sc.memory_addr);
@@ -408,11 +591,16 @@ impl App {
                 for row in debug::hex_dump(&g.console.snes, addr, 256) {
                     ui.label(mono(row));
                 }
-            });
+            },
+        );
 
-        egui::Window::new("VRAM tiles")
-            .open(&mut self.windows.tiles)
-            .show(ctx, |ui| {
+        viewport(
+            ctx,
+            &mut self.windows.tiles,
+            "tiles",
+            "VRAM tiles",
+            [460.0, 520.0],
+            |ui| {
                 ui.horizontal(|ui| {
                     for b in [2u8, 4, 8] {
                         ui.radio_value(&mut sc.bpp, b, format!("{b} bpp"));
@@ -434,11 +622,16 @@ impl App {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     ui.image((t.id(), t.resolution_vec2() * 3.0));
                 });
-            });
+            },
+        );
 
-        egui::Window::new("Palette")
-            .open(&mut self.windows.palette)
-            .show(ctx, |ui| {
+        viewport(
+            ctx,
+            &mut self.windows.palette,
+            "palette",
+            "Palette",
+            [300.0, 320.0],
+            |ui| {
                 let image = texture_of(&debug::palette_sheet(&g.console.snes.ppu, 16));
                 let t = match &mut sc.palette_tex {
                     Some(t) => {
@@ -452,11 +645,16 @@ impl App {
                     )),
                 };
                 ui.image((t.id(), t.resolution_vec2()));
-            });
+            },
+        );
 
-        egui::Window::new("Sprites")
-            .open(&mut self.windows.sprites)
-            .show(ctx, |ui| {
+        viewport(
+            ctx,
+            &mut self.windows.sprites,
+            "sprites",
+            "Sprites",
+            [460.0, 520.0],
+            |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     ui.label(mono(
                         "  # |    x   y | tile nt pal pri | flip | size".into(),
@@ -481,11 +679,16 @@ impl App {
                         )));
                     }
                 });
-            });
+            },
+        );
 
-        egui::Window::new("Trace")
-            .open(&mut self.windows.trace)
-            .show(ctx, |ui| {
+        viewport(
+            ctx,
+            &mut self.windows.trace,
+            "trace",
+            "Trace",
+            [760.0, 520.0],
+            |ui| {
                 if !dbg.tracing {
                     ui.label("Turn on 'Record a trace' in the CPU window.");
                 }
@@ -500,7 +703,8 @@ impl App {
                     .map(|t| format!("{t}\n"))
                     .collect();
                 egui::ScrollArea::vertical().show(ui, |ui| ui.label(mono(text)));
-            });
+            },
+        );
     }
 }
 
@@ -541,6 +745,9 @@ impl eframe::App for App {
         }
         if ctx.input(|i| i.key_pressed(egui::Key::F7)) {
             self.quick_load();
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::F1)) {
+            self.help_open = true;
         }
         if ctx.input(|i| i.key_pressed(egui::Key::P)) {
             self.paused = !self.paused;
@@ -616,6 +823,12 @@ impl eframe::App for App {
                         ui.close();
                     }
                 });
+                ui.menu_button("Input", |ui| {
+                    if ui.button("Controller keys...").clicked() {
+                        self.keys_open = true;
+                        ui.close();
+                    }
+                });
                 ui.menu_button("View", |ui| {
                     ui.checkbox(&mut self.integer_scaling, "Whole-number scaling");
                     if ui.button("Full screen (F11)").clicked() {
@@ -625,6 +838,8 @@ impl eframe::App for App {
                     }
                 });
                 ui.menu_button("Debug", |ui| {
+                    ui.checkbox(&mut self.hud, "HUD (frame rate)");
+                    ui.separator();
                     ui.checkbox(&mut self.windows.cpu, "CPU and disassembly");
                     ui.checkbox(&mut self.windows.spc, "SPC700");
                     ui.checkbox(&mut self.windows.memory, "Memory");
@@ -632,6 +847,16 @@ impl eframe::App for App {
                     ui.checkbox(&mut self.windows.palette, "Palette");
                     ui.checkbox(&mut self.windows.sprites, "Sprites");
                     ui.checkbox(&mut self.windows.trace, "Trace");
+                });
+                ui.menu_button("Help", |ui| {
+                    if ui.button("Keys and help (F1)").clicked() {
+                        self.help_open = true;
+                        ui.close();
+                    }
+                    if ui.button("About snes-rs").clicked() {
+                        self.about_open = true;
+                        ui.close();
+                    }
                 });
                 ui.label(format!(
                     "{}{}   slot {}",
@@ -641,6 +866,7 @@ impl eframe::App for App {
                 ));
             });
         });
+        self.help_windows(ctx);
         self.debug_windows(ctx);
         egui::CentralPanel::default().show(root, |ui| {
             if let (Some(t), Some(_)) = (&self.texture, &self.game) {
@@ -656,9 +882,36 @@ impl eframe::App for App {
                 if self.integer_scaling {
                     scale = scale.floor().max(1.0);
                 }
-                ui.centered_and_justified(|ui| {
-                    ui.image((t.id(), shown * scale));
+                let hud = self.hud.then(|| {
+                    let paused = if self.paused { "  [paused]" } else { "" };
+                    format!(
+                        "{:5.1} fps  {:3.0}%{paused}",
+                        self.fps,
+                        self.fps / 60.0988 * 100.0
+                    )
                 });
+                let response = ui
+                    .centered_and_justified(|ui| ui.image((t.id(), shown * scale)))
+                    .inner;
+                if let Some(text) = hud {
+                    let at = response.rect.left_top() + egui::vec2(6.0, 4.0);
+                    let font = egui::FontId::monospace(14.0);
+                    // A dark shadow keeps the text readable over any picture.
+                    ui.painter().text(
+                        at + egui::vec2(1.0, 1.0),
+                        egui::Align2::LEFT_TOP,
+                        &text,
+                        font.clone(),
+                        egui::Color32::BLACK,
+                    );
+                    ui.painter().text(
+                        at,
+                        egui::Align2::LEFT_TOP,
+                        text,
+                        font,
+                        egui::Color32::YELLOW,
+                    );
+                }
             }
         });
         ctx.request_repaint();

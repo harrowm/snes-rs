@@ -8,7 +8,7 @@
 
 use super::bus::Snes;
 
-#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Channel {
     pub dmap: u8,
     pub bbad: u8,
@@ -23,6 +23,26 @@ pub struct Channel {
     pub hdma_active: bool,
     /// HDMA: transfer on the next line.
     pub do_transfer: bool,
+}
+
+/// Every channel register powers on as `$FF` *(verify, V16)*: krom's Super FX demos fire channels
+/// that were never set up and rely on that being harmless.
+impl Default for Channel {
+    fn default() -> Self {
+        Channel {
+            dmap: 0xFF,
+            bbad: 0xFF,
+            a1t: 0xFFFF,
+            a1b: 0xFF,
+            das: 0xFFFF,
+            dasb: 0xFF,
+            a2a: 0xFFFF,
+            ntrl: 0xFF,
+            unused: 0xFF,
+            hdma_active: false,
+            do_transfer: false,
+        }
+    }
 }
 
 impl Channel {

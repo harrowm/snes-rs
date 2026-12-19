@@ -19,8 +19,8 @@ cargo run --release -- path/to/game.sfc     # window, sound, keyboard
 ```
 
 Arrows = D-pad, Z/X = B/A, A/S = Y/X, Q/W = L/R, Enter = Start, Backspace = Select; F5/F7 save/load a state
-(slots 1-8), P pauses, F11 is full screen. Battery RAM is kept beside the ROM as `game.srm`. The **Debug**
-menu opens the CPU (disassembly, step, breakpoints, trace), SPC700, memory, VRAM tile, palette and sprite
+(slots 1-8), P pauses, F11 is full screen, F1 lists every key. Rebind the pad under Input > Controller keys. Battery RAM is kept beside the ROM as `game.srm`. The **Debug**
+menu has a frame-rate HUD and opens, each in its own window, the CPU (disassembly, step, breakpoints, trace), SPC700, memory, VRAM tile, palette and sprite
 windows; a `game.sym` beside the ROM supplies labels. `cargo build --no-default-features` builds just the library.
 
 ## Status
