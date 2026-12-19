@@ -27,6 +27,8 @@ pub struct Cartridge {
     pub header: Header,
     rom: Vec<u8>,
     sram: Vec<u8>,
+    /// The Super FX, on cartridges that have one. Its RAM is `sram`.
+    pub gsu: Option<superfx_gsu::Gsu>,
 }
 
 impl Cartridge {
@@ -34,7 +36,15 @@ impl Cartridge {
         let header = header::parse(image).ok_or(CartError::NoHeader)?;
         let rom = image[header.copier_header..].to_vec();
         let sram = vec![0; header.sram_size];
-        Ok(Cartridge { header, rom, sram })
+        let gsu = header
+            .gsu
+            .then(|| superfx_gsu::Gsu::new(superfx_gsu::Version::Gsu2));
+        Ok(Cartridge {
+            header,
+            rom,
+            sram,
+            gsu,
+        })
     }
 
     pub fn sram(&self) -> &[u8] {
@@ -106,8 +116,54 @@ impl Cartridge {
         }
     }
 
+    /// Give the Super FX (if any) `clocks` master clocks to run in.
+    pub fn run_gsu(&mut self, clocks: u64) {
+        if let Some(g) = &mut self.gsu {
+            g.run(clocks, &self.rom, &mut self.sram);
+        }
+    }
+
+    /// Is the Super FX's interrupt line asserted?
+    pub fn gsu_irq(&self) -> bool {
+        self.gsu.as_ref().is_some_and(|g| g.irq())
+    }
+
+    /// Where in the RAM the SNES CPU reaches it on a Super FX cartridge: `$70-$71` (and the
+    /// `$F0-$F1` mirror) in full, and the first 8 KiB at `$6000-$7FFF` of banks `$00-$3F`/`$80-$BF`.
+    fn gsu_ram_index(&self, addr: u32) -> Option<usize> {
+        let (bank, off) = ((addr >> 16) as usize, (addr & 0xFFFF) as usize);
+        let linear = match bank & 0x7F {
+            0x70 | 0x71 => (bank & 1) << 16 | off,
+            0x00..=0x3F if (0x6000..0x8000).contains(&off) => off - 0x6000,
+            _ => return None,
+        };
+        (!self.sram.is_empty()).then(|| linear % self.sram.len())
+    }
+
+    /// Read from a Super FX cartridge: its RAM, and ROM in the LoROM map plus a HiROM mirror at
+    /// `$40-$5F`/`$C0-$DF`. While the chip owns a bus the SNES sees the vector pattern (ROM) or
+    /// nothing (RAM).
+    fn gsu_read(&self, addr: u32, g: &superfx_gsu::Gsu) -> Option<u8> {
+        if let Some(i) = self.gsu_ram_index(addr) {
+            return (!g.ram_blocked()).then(|| self.sram[i]);
+        }
+        let (bank, off) = ((addr >> 16) as usize, (addr & 0xFFFF) as usize);
+        let rom_at = match bank & 0x7F {
+            0x00..=0x3F if off >= 0x8000 => (bank & 0x3F) * 0x8000 + (off & 0x7FFF),
+            0x40..=0x5F => (bank & 0x1F) * 0x1_0000 + off,
+            _ => return None,
+        };
+        if g.rom_blocked() {
+            return Some(superfx_gsu::Gsu::blocked_rom_byte(addr));
+        }
+        Some(self.rom_at(rom_at))
+    }
+
     /// Read from the cartridge; `None` means open bus.
     pub fn read(&self, addr: u32) -> Option<u8> {
+        if let Some(g) = &self.gsu {
+            return self.gsu_read(addr, g);
+        }
         if let Some(i) = self.sram_index(addr) {
             return Some(self.sram[i]);
         }
@@ -116,6 +172,16 @@ impl Cartridge {
 
     /// Write to the cartridge (only SRAM is writable); `true` if something took the write.
     pub fn write(&mut self, addr: u32, value: u8) -> bool {
+        if let Some(g) = &self.gsu {
+            let blocked = g.ram_blocked();
+            return match self.gsu_ram_index(addr) {
+                Some(i) if !blocked => {
+                    self.sram[i] = value;
+                    true
+                }
+                _ => false,
+            };
+        }
         match self.sram_index(addr) {
             Some(i) => {
                 self.sram[i] = value;

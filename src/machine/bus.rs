@@ -120,6 +120,7 @@ impl Snes {
 
     /// Move the master clock on, running the beam events that fall inside.
     pub fn advance(&mut self, mut clocks: u64) {
+        self.cart.run_gsu(clocks);
         self.apu_master += clocks;
         self.apu
             .run_until(self.apu_master * APU_CLOCK_HZ / MASTER_CLOCK_HZ);
@@ -227,6 +228,9 @@ impl Snes {
                 self.wram_addr = (self.wram_addr + 1) & 0x1_FFFF;
                 v
             }
+            0x3000..=0x34FF if self.cart.gsu.is_some() => {
+                self.cart.gsu.as_mut().map_or(0, |g| g.read(off))
+            }
             0x4016 => (self.open_bus & 0xFC) | self.joypads.read_port(0),
             0x4017 => (self.open_bus & 0xE0) | 0x1C | self.joypads.read_port(1),
             0x4210 => {
@@ -288,6 +292,11 @@ impl Snes {
             0x2181 => self.wram_addr = self.wram_addr & 0x1_FF00 | u32::from(v),
             0x2182 => self.wram_addr = self.wram_addr & 0x1_00FF | u32::from(v) << 8,
             0x2183 => self.wram_addr = self.wram_addr & 0x0_FFFF | u32::from(v & 1) << 16,
+            0x3000..=0x34FF => {
+                if let Some(g) = &mut self.cart.gsu {
+                    g.write(off, v);
+                }
+            }
             0x4200 => {
                 let was = self.nmi_line();
                 self.io.write(0x00, v);
@@ -398,7 +407,7 @@ impl m65c816::Bus for Snes {
     }
 
     fn irq_asserted(&mut self) -> bool {
-        self.irq_flag
+        self.irq_flag || self.cart.gsu_irq()
     }
 
     fn take_nmi_edge(&mut self) -> bool {

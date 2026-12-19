@@ -12,3 +12,6 @@
 - V13: KON/KOFF are polled every other sample (per fullsnes); not yet confirmed by a test.
 - V14: mode 7 EXTBG priority order (guessed: BG2.1, BG1, OBJ1, OBJ0, BG2.0 behind the top sprites); hi-res scroll units; colour math
   in hi-res output; mosaic block alignment in hi-res modes. Mode 7 transform matches krom Perspective and Mode7HDMA pixel for pixel.
+- V15: Super FX cycle counts are approximate; pixel caches are not modelled (pixels go straight to RAM); cache lines load whole.
+- V16: a channel enabled in HDMAEN is skipped by general DMA ($420B). Needed by krom's GSU plot demos. The 4bpp 256x128 demos still fail:
+  they wait for scanline 177 with a software H/V latch and then DMA 16 KiB; our timing there is unexplained (raw $420B value was $B3).

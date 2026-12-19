@@ -1,0 +1,21 @@
+[package]
+name = "superfx-gsu"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "The Super FX (GSU) graphics processor of the Super Nintendo in Rust: no_std, no dependencies"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/harrowm/snes-rs"
+keywords = ["snes", "superfx", "gsu", "emulator", "no_std"]
+categories = ["emulators", "no-std"]
+
+[features]
+default = ["std"]
+std = []
+serde = ["dep:serde"]
+
+[dependencies]
+serde = { version = "1", default-features = false, features = ["derive", "alloc"], optional = true }
+
+[dev-dependencies]
+as65c816 = { version = "0.9.7", default-features = false }

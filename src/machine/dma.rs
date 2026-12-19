@@ -128,6 +128,10 @@ impl Snes {
 
     /// General-purpose DMA for each channel in `mask`, lowest first. The CPU is held throughout.
     pub(super) fn run_dma(&mut self, mask: u8) {
+        // A channel that is set up for HDMA does not also run as a general DMA channel (krom's Super
+        // FX demos write `$03` to `$420B` with channel 1 in HDMA use and expect a clean picture)
+        // *(verify, V16)*.
+        let mask = mask & !self.io.hdmaen;
         if mask == 0 {
             return;
         }

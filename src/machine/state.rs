@@ -50,6 +50,7 @@ pub(super) struct SnesState {
     pub wram_addr: u32,
     pub open_bus: u8,
     pub flags: [bool; 3],
+    pub gsu: Option<superfx_gsu::Gsu>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -110,12 +111,16 @@ impl Snes {
             wram_addr: self.wram_addr,
             open_bus: self.open_bus,
             flags: [self.nmi_flag, self.nmi_edge, self.irq_flag],
+            gsu: self.cart.gsu.clone(),
         }
     }
 
     fn restore(&mut self, s: SnesState) {
         self.wram = s.wram;
         self.cart.load_sram(&s.sram);
+        if self.cart.gsu.is_some() {
+            self.cart.gsu = s.gsu;
+        }
         self.ppu = s.ppu;
         self.io = s.io;
         self.beam = s.beam;

@@ -40,6 +40,9 @@ pub struct Header {
     pub rom_size: usize,
     /// Battery RAM size in bytes (0 if none).
     pub sram_size: usize,
+    /// A Super FX (GSU) is on the cartridge (chipset byte `$13-$1A`). Its RAM size comes from the
+    /// expansion-RAM byte at `$FFBD` when the extended header is present, else 32 KiB.
+    pub gsu: bool,
     pub country: u8,
     pub version: u8,
     pub checksum: u16,
@@ -120,6 +123,13 @@ pub fn parse(image: &[u8]) -> Option<Header> {
         .trim_end()
         .to_string();
     let sram_code = h[0x18];
+    let gsu = (0x13..=0x1A).contains(&h[0x16]);
+    // Extended header: `$FFDA` = $33 and the expansion RAM size (1 KiB << n) at `$FFBD`.
+    let gsu_ram = if h[0x1A] == 0x33 && at >= 3 && rom[at - 3] != 0 {
+        1024usize << rom[at - 3].min(8)
+    } else {
+        32 * 1024
+    };
     Some(Header {
         layout,
         title,
@@ -127,11 +137,14 @@ pub fn parse(image: &[u8]) -> Option<Header> {
         fast_rom: h[0x15] & 0x10 != 0,
         cart_type: h[0x16],
         rom_size: 1024usize << h[0x17].min(20),
-        sram_size: if sram_code == 0 {
+        sram_size: if gsu {
+            gsu_ram
+        } else if sram_code == 0 {
             0
         } else {
             1024usize << sram_code.min(10)
         },
+        gsu,
         country: h[0x19],
         version: h[0x1B],
         checksum: le16(h, 0x1E),
