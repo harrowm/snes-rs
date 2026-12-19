@@ -41,3 +41,12 @@
   `m65c816::disasm`, the SPC700 by the `as65c816` library (a normal dependency, no CLI features). `Snes::peek` reads
   without side effects (registers give `None`). Breakpoints stop *before* the instruction; the first instruction of a
   run always executes so Continue moves on. Performance: about 570 frames/s (9.5x real time) in release on the dev Mac.
+
+## D16. Offset-per-tile is applied per OPT column in the background renderer
+
+Modes 2, 4 and 6 read BG3's tilemap as scroll overrides for BG1 and BG2 (SNESdev wiki, "Offset-per-tile"). The
+renderer looks the entry up for each 8-pixel column (16 hi-res columns in mode 6) as it draws, rather than
+building a per-line table, so BG3's own scroll, map size and 16x16 setting come out of the same code as any other
+tile read. The leftmost column is never overridden; the vertical row is read as if 8 had been added to the
+scroll. Not yet checked against a test ROM: none of the collected ROMs exercises it, so the behaviour rests on
+the wiki text plus Star Fox's picture still looking right *(verify, V19)*.

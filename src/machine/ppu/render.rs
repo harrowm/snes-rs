@@ -103,22 +103,43 @@ impl Ppu {
         let words_per_tile = usize::from(depth) * 4;
         let (hofs, vofs) = (usize::from(self.hofs[n]), usize::from(self.vofs[n]));
         let interlace = hires && reg(self, 0x33) & 1 != 0;
-        let py = if interlace {
-            2 * v - 1 + usize::from(self.field) + vofs
-        } else {
-            v + vofs
+        let line_y = |vofs: usize| {
+            if interlace {
+                2 * v - 1 + usize::from(self.field) + vofs
+            } else {
+                v + vofs
+            }
         };
         let direct = depth == 8 && reg(self, 0x30) & 1 != 0;
+        // Offset-per-tile (modes 2, 4, 6): BG3's tilemap holds scroll overrides for BG1 and BG2.
+        let opt = matches!(mode, 2 | 4 | 6) && n < 2;
         for (x, slot) in row.iter_mut().enumerate() {
-            let px = match half {
-                None => x - x % msize + hofs,
+            let at = match half {
+                None => x - x % msize,
                 Some(h) => {
                     let hx = 2 * x + 1 - h;
                     // With mosaic a block repeats its first column; without, every column counts.
                     let block = if msize == 1 { 1 } else { 2 * msize };
-                    hx - hx % block + hofs
+                    hx - hx % block
                 }
             };
+            let (mut hofs, mut vofs) = (hofs, vofs);
+            if opt {
+                // The leftmost column keeps the layer's own scroll; entry k covers column k + 1.
+                let width = if hires { 16 } else { 8 };
+                let column = (at + hofs % 8) / width;
+                if column >= 1 {
+                    let (h, vv) = self.offset_per_tile(mode, n, column - 1);
+                    if let Some(h) = h {
+                        hofs = h | hofs & 7;
+                    }
+                    if let Some(vv) = vv {
+                        vofs = vv;
+                    }
+                }
+            }
+            let px = at + hofs;
+            let py = line_y(vofs);
             let (tx, ty) = (px / tw, py / th);
             // Which 32x32 screen the tile is in, then the entry within it.
             let mut screen = 0;
@@ -163,6 +184,55 @@ impl Ppu {
                 prio: u8::from(entry & 0x2000 != 0),
                 math: true,
             });
+        }
+    }
+
+    /// The scroll overrides BG3's tilemap gives background `n` (0 = BG1, 1 = BG2) for offset entry `k`:
+    /// a horizontal scroll (low three bits dropped) and a vertical one (SNESdev wiki "Offset-per-tile").
+    /// Modes 2 and 6 read a horizontal row and a vertical row below it; mode 4 reads one row whose
+    /// entries each say which direction they scroll.
+    fn offset_per_tile(&self, mode: u8, n: usize, k: usize) -> (Option<usize>, Option<usize>) {
+        let sc = reg(self, 0x09);
+        let map_base = usize::from(sc >> 2 & 0x3F) << 10;
+        let (wide, tall) = (sc & 1 != 0, sc & 2 != 0);
+        let big = reg(self, 0x05) & 0x40 != 0;
+        // Mode 6 treats BG3's 8x8 tiles as 16x8; OPT entries are 16 pixels wide there.
+        let (tw, th) = match (mode == 6, big) {
+            (false, false) => (8, 8),
+            (true, false) => (16, 8),
+            _ => (16, 16),
+        };
+        let column_width = if mode == 6 { 16 } else { 8 };
+        let x = (usize::from(self.hofs[2]) & !7) + k * column_width;
+        let entry = |y: usize| {
+            let (tx, ty) = (x / tw, y / th);
+            let mut screen = 0;
+            if wide && tx & 32 != 0 {
+                screen += 1;
+            }
+            if tall && ty & 32 != 0 {
+                screen += if wide { 2 } else { 1 };
+            }
+            self.vram_word(map_base + screen * 0x400 + (ty & 31) * 32 + (tx & 31))
+        };
+        let y = usize::from(self.vofs[2]) & !7;
+        let layer = if n == 0 { 0x2000 } else { 0x4000 };
+        if mode == 4 {
+            let e = entry(y);
+            if e & layer == 0 {
+                (None, None)
+            } else if e & 0x8000 != 0 {
+                (None, Some(usize::from(e & 0x3FF)))
+            } else {
+                (Some(usize::from(e & 0x3F8)), None)
+            }
+        } else {
+            // The vertical row is read as if 8 had been added to the scroll.
+            let (h, v) = (entry(y), entry(y + 8));
+            (
+                (h & layer != 0).then_some(usize::from(h & 0x3F8)),
+                (v & layer != 0).then_some(usize::from(v & 0x3FF)),
+            )
         }
     }
 
@@ -1180,5 +1250,129 @@ mod tests {
         assert_eq!(p.read(0x3F).unwrap() & 0x80, 0);
         p.field = true;
         assert_eq!(p.read(0x3F).unwrap() & 0x80, 0x80);
+    }
+
+    /// BG1 shows alternating solid tiles (colour 1 = red on even map columns, colour 2 = green on odd ones) on
+    /// map row 0 and the opposite pattern on row 1. BG3's map sits at word $800 and holds the overrides.
+    fn offset_rig(mode: u8) -> Ppu {
+        let mut p = ppu(mode);
+        // BG1 is 8bpp in mode 4 (32 words a tile) and 4bpp otherwise (16 words a tile).
+        let words = if mode == 4 { 32 } else { 16 };
+        for (tile, plane) in [(1usize, 0x00FFu16), (2, 0xFF00)] {
+            for row in 0..8 {
+                p.vram.words[tile * words + row] = plane;
+            }
+        }
+        p.regs[0x07] = 0x04; // BG1 map at $400
+        p.regs[0x09] = 0x08; // BG3 map at $800
+        for col in 0..32 {
+            p.vram.words[0x400 + col] = if col % 2 == 0 { 1 } else { 2 };
+            p.vram.words[0x400 + 32 + col] = if col % 2 == 0 { 2 } else { 1 };
+        }
+        p.cgram.colours[1] = 0x001F;
+        p.cgram.colours[2] = 0x03E0;
+        p
+    }
+
+    fn colour_at(p: &Ppu, x: usize) -> u32 {
+        p.framebuffer[2 * x]
+    }
+
+    const RED: u32 = 0xFFFF_0000;
+    const GREEN: u32 = 0xFF00_FF00;
+
+    #[test]
+    fn offset_per_tile_overrides_the_horizontal_scroll_of_one_column() {
+        let mut p = offset_rig(2);
+        p.render_scanline(1);
+        assert_eq!(
+            [colour_at(&p, 0), colour_at(&p, 8), colour_at(&p, 16)],
+            [RED, GREEN, RED]
+        );
+        // Entry 1 (the third column) sends BG1 to map column 3; entry 0 names layer 2 only.
+        p.vram.words[0x800] = 8 | 0x4000;
+        p.vram.words[0x801] = 24 | 0x2000;
+        p.render_scanline(1);
+        assert_eq!(
+            colour_at(&p, 0),
+            RED,
+            "the leftmost column is never overridden"
+        );
+        assert_eq!(
+            colour_at(&p, 8),
+            GREEN,
+            "entry 0 is for BG2, so BG1 is untouched"
+        );
+        assert_eq!(colour_at(&p, 16), GREEN, "column 2 now shows map column 3");
+        assert_eq!(colour_at(&p, 24), GREEN, "the next column is untouched");
+    }
+
+    #[test]
+    fn offset_per_tile_keeps_the_fine_scroll_and_replaces_the_vertical_one() {
+        let mut p = offset_rig(2);
+        p.hofs[0] = 3;
+        p.render_scanline(1);
+        assert_eq!(colour_at(&p, 5), GREEN, "no override: map column 1, row 0");
+        // The vertical row is the second one: entry 0 moves BG1 down a tile for the column at x = 5..12.
+        p.vram.words[0x800 + 32] = 8 | 0x2000;
+        p.render_scanline(1);
+        assert_eq!(
+            colour_at(&p, 0),
+            RED,
+            "the leftmost column keeps the layer's scroll"
+        );
+        assert_eq!(colour_at(&p, 5), RED, "map column 1, row 1");
+        // A horizontal override of 8 joins it: its low three bits are dropped, the layer's 3 are kept.
+        p.vram.words[0x800] = 8 | 0x2000;
+        p.render_scanline(1);
+        assert_eq!(
+            colour_at(&p, 5),
+            GREEN,
+            "map column 2 (8 + 3 + 5 = 16), row 1"
+        );
+    }
+
+    #[test]
+    fn an_override_for_the_other_layer_changes_nothing() {
+        let mut p = offset_rig(2);
+        p.vram.words[0x800] = 8 | 0x4000;
+        p.vram.words[0x800 + 32] = 8 | 0x4000;
+        p.render_scanline(1);
+        assert_eq!(colour_at(&p, 8), GREEN);
+    }
+
+    #[test]
+    fn mode_4_entries_pick_their_own_direction() {
+        let mut p = offset_rig(4);
+        p.render_scanline(1);
+        assert_eq!(colour_at(&p, 8), GREEN);
+        p.vram.words[0x800] = 8 | 0x2000 | 0x8000; // vertical
+        p.render_scanline(1);
+        assert_eq!(colour_at(&p, 8), RED, "column 1 moved down to row 1");
+        p.vram.words[0x800] = 8 | 0x2000; // horizontal
+        p.render_scanline(1);
+        assert_eq!(colour_at(&p, 8), RED, "column 1 now shows map column 2");
+        p.vram.words[0x800] = 8; // names no layer
+        p.render_scanline(1);
+        assert_eq!(colour_at(&p, 8), GREEN);
+    }
+
+    #[test]
+    fn mode_6_offset_columns_are_sixteen_pixels_wide() {
+        // The framebuffer holds 512 columns in the hi-res modes, the odd ones being the main screen. A map
+        // entry is 16 columns wide and shows two tiles side by side (here tile n then n + 1).
+        let mut p = offset_rig(6);
+        p.render_scanline(1);
+        assert_eq!(
+            [p.framebuffer[5], p.framebuffer[13]],
+            [RED, GREEN],
+            "map column 0: tiles 1 and 2"
+        );
+        assert_eq!(p.framebuffer[21], GREEN, "map column 1 starts with tile 2");
+        // Entry 0 covers the second 16-column group (hi-res columns 16..32), not columns 8..16.
+        p.vram.words[0x800] = 16 | 0x2000;
+        p.render_scanline(1);
+        assert_eq!(p.framebuffer[13], GREEN, "column 13 is in the first group");
+        assert_eq!(p.framebuffer[21], RED, "column 21 now shows map column 2");
     }
 }

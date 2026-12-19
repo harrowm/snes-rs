@@ -1,8 +1,8 @@
 controls 4819fb739d6c6492
 corneria_briefing ac22412b5cdd13ff
-corneria_stage_1 5e6a724a3766dfb5
+corneria_stage_1 7127ebd3073a9edd
 map 1ff796e39c8be6d9
-nintendo bab39a49cc05d8f5
+nintendo f0709712b9d8a0f6
 title 5fddfee0fdca59dd
-training_later f6a2a5cd446de666
-training_start 74e2eb1f5c9e0ad1
+training_later dffac05cd34102bb
+training_start 166067b32bafd6e1
