@@ -15,3 +15,11 @@
 - V15: Super FX cycle counts are approximate; pixel caches are not modelled (pixels go straight to RAM); cache lines load whole.
 - V16: a channel enabled in HDMAEN is skipped by general DMA ($420B). Needed by krom's GSU plot demos. The 4bpp 256x128 demos still fail:
   they wait for scanline 177 with a software H/V latch and then DMA 16 KiB; our timing there is unexplained (raw $420B value was $B3).
+
+### V15 follow-up: what Star Fox shows (2026-12-19)
+
+`examples/gsustat` measures the chip's load. Star Fox keeps it at about 30-66% of the 10.7 MHz budget through
+the training run and Corneria, and the picture changes 12-21 times a second against 11-18 in a recorded
+real-hardware playthrough. The intro, title, map, Corneria briefing and stage 1 match that recording
+frame for frame by eye. So gross Super FX timing is plausible; exact per-instruction counts and the pixel
+caches are still unverified, and need a hardware capture to settle.

@@ -1,0 +1,8 @@
+controls 4819fb739d6c6492
+corneria_briefing ac22412b5cdd13ff
+corneria_stage_1 8320cb70989452c1
+map 1ff796e39c8be6d9
+nintendo bab39a49cc05d8f5
+title 5fddfee0fdca59dd
+training_later f6a2a5cd446de666
+training_start 74e2eb1f5c9e0ad1
