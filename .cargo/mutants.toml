@@ -1,0 +1,4 @@
+# Configuration for `cargo mutants`. The window (src/bin, src/ui) needs a display, so it is not mutated.
+additional_cargo_args = ["--no-default-features"]
+exclude_globs = ["src/bin/**", "src/ui/**"]
+exclude_re = []

@@ -1,0 +1,32 @@
+[package]
+name = "snes-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+description = "A cycle-accurate Super Nintendo emulator in Rust, built on the m65c816 CPU crate"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/harrowm/snes-rs"
+readme = "README.md"
+keywords = ["snes", "emulator", "65816", "retro", "super-nintendo"]
+categories = ["emulators"]
+# Games and test ROMs are never published.
+exclude = [".github", ".cargo", "badges", "games", "roms", "testdata", "scripts", "coverage-floors.txt", "plan.md", "CLAUDE.md", "rustfmt.toml"]
+
+[workspace]
+members = ["apu"]
+
+[dependencies]
+
+[dev-dependencies]
+as65c816 = { version = "0.9.7", default-features = false }
+proptest = "1"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+
+[profile.test]
+opt-level = 3
+
+[profile.dev]
+opt-level = 1

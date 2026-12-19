@@ -1,0 +1,3 @@
+# Minimum line coverage (%) per module, checked by scripts/check_coverage.sh (cargo-llvm-cov).
+src/cart/header.rs 99
+src/cart/mapper.rs 99
