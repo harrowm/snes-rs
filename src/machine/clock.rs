@@ -138,7 +138,7 @@ mod tests {
             b.advance(LINE_CLOCKS);
         }
         assert_eq!((b.v, b.frames, b.h), (0, 1, 0));
-        assert_eq!(b.total, FRAME_CLOCKS + 0);
+        assert_eq!(b.total, FRAME_CLOCKS);
     }
 
     #[test]

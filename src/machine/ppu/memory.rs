@@ -308,10 +308,12 @@ mod tests {
 
     #[test]
     fn vram_remap_modes() {
-        let mut v = Vram::default();
+        let mut v = Vram {
+            vmain: 0b0100,
+            addr: 0b0000_0001_101_00011,
+            ..Vram::default()
+        };
         // mode 1: aaaaaaaaBBBccccc -> aaaaaaaacccccBBB
-        v.vmain = 0b0100;
-        v.addr = 0b0000_0001_101_00011;
         assert_eq!(v.effective(), 0b0000_0001_00011_101);
         // mode 2: aaaaaaaBBBcccccc -> aaaaaaaccccccBBB
         v.vmain = 0b1000;
