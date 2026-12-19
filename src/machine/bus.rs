@@ -26,6 +26,8 @@ const IRQ_V_ONLY_AT: u64 = 10;
 /// HDMA is set up this far into line 0 and transfers this far into each visible line *(verify V3)*.
 const HDMA_INIT_AT: u64 = 6;
 const HDMA_AT: u64 = 1104;
+/// A visible line is drawn this far in, from the registers as they stand *(verify V3)*.
+const RENDER_AT: u64 = 1096;
 /// The auto-joypad read starts this far into the first vblank line and takes this long *(verify V3)*.
 const AUTO_JOYPAD_AT: u64 = 130;
 const AUTO_JOYPAD_CLOCKS: u64 = 4224;
@@ -139,6 +141,9 @@ impl Snes {
         }
         if v == 0 && hit(HDMA_INIT_AT) {
             self.hdma_init();
+        }
+        if (1..self.vblank_start()).contains(&v) && hit(RENDER_AT) {
+            self.ppu.render_scanline(v as usize);
         }
         if v < self.vblank_start() && hit(HDMA_AT) {
             self.hdma_line();

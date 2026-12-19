@@ -15,3 +15,8 @@
   visible line) and its cost is added to the clock through `Snes::stall`, so it can fire during a GPDMA without recursion.
 - **D9 op_timing**: the golden file is now ours (DMA is real, so refresh alignment differs from the toy host's); the datasheet check from
   m65c816 is the independent oracle.
+- **D10 Scanline renderer**: a visible line `v` (1-based) is drawn at h=1096 from the registers as they stand, before the HDMA at h=1104 that
+  prepares line `v+1`. Layers are resolved per pixel (`Option<Px>` per layer) and the mode's priority list picks the top one; colour math
+  follows. Hi-res is 512 pixels per line in the framebuffer, 256 otherwise (every pixel doubled).
+- **D11 Visual oracle**: krom ships a screenshot beside most PPU demos. `tests/ppu_krom.rs` runs each ROM 150 frames and compares with
+  its PNG (channel tolerance 4); `tests/data/ppu_krom_expected.txt` is a ratchet of minimum similarity per ROM.

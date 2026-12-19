@@ -5,6 +5,7 @@
 //! VRAM and OAM are only writable in forced blank or vblank, CGRAM also in hblank; a blocked
 //! write still advances its address. Register layout: SNESdev wiki *(verify V4)*.
 pub mod memory;
+pub mod render;
 
 use memory::{Cgram, Oam, Vram};
 
@@ -26,6 +27,17 @@ pub struct Ppu {
     v_second: bool,
     /// `$213F` bit 6.
     pub counter_latched: bool,
+    /// The fixed colour of `$2132`: red, green, blue (5 bits each).
+    pub fixed: [u8; 3],
+    /// Background scroll registers (10 bits) and the latches they share.
+    pub hofs: [u16; 4],
+    pub vofs: [u16; 4],
+    bgofs_latch: u8,
+    hofs_latch: u8,
+    /// The picture so far: 512 pixels (`0xFFRRGGBB`) per scanline, 240 scanlines.
+    pub framebuffer: Vec<u32>,
+    /// Which scanlines were drawn in a high-resolution mode (512 distinct pixels).
+    pub line_hires: Vec<bool>,
     /// Open-bus values of PPU1 and PPU2 (`$2134-$2136,$2138-$213A,$213E` and `$213B-$213D,$213F`).
     ppu1_bus: u8,
     ppu2_bus: u8,
@@ -46,6 +58,13 @@ impl Default for Ppu {
             h_second: false,
             v_second: false,
             counter_latched: false,
+            fixed: [0; 3],
+            hofs: [0; 4],
+            vofs: [0; 4],
+            bgofs_latch: 0,
+            hofs_latch: 0,
+            framebuffer: vec![0xFF00_0000; 512 * 240],
+            line_hires: vec![false; 240],
             ppu1_bus: 0,
             ppu2_bus: 0,
         }
@@ -59,7 +78,35 @@ pub struct Access {
     pub hblank: bool,
 }
 
+/// A finished picture: `width` x `height` pixels of `0xFFRRGGBB`.
+pub struct Frame {
+    pub width: usize,
+    pub height: usize,
+    pub pixels: Vec<u32>,
+}
+
 impl Ppu {
+    /// The picture as drawn so far: 224 (or 239) lines, 256 wide unless a line used a high-resolution mode.
+    pub fn frame(&self) -> Frame {
+        let height = if self.overscan() { 239 } else { 224 };
+        let hires = self.line_hires[..height].iter().any(|&h| h);
+        let width = if hires { 512 } else { 256 };
+        let mut pixels = Vec::with_capacity(width * height);
+        for y in 0..height {
+            let line = &self.framebuffer[y * 512..(y + 1) * 512];
+            if hires {
+                pixels.extend_from_slice(line);
+            } else {
+                pixels.extend(line.iter().step_by(2));
+            }
+        }
+        Frame {
+            width,
+            height,
+            pixels,
+        }
+    }
+
     /// `$2100` bit 7.
     pub fn forced_blank(&self) -> bool {
         self.regs[0] & 0x80 != 0
@@ -118,6 +165,20 @@ impl Ppu {
                 let ok = self.vram_open(a);
                 self.vram.write_high(v, ok);
             }
+            0x0D | 0x0F | 0x11 | 0x13 => {
+                let n = usize::from((reg - 0x0D) / 2);
+                self.hofs[n] = (u16::from(v) << 8
+                    | u16::from(self.bgofs_latch & 0xF8)
+                    | u16::from(self.hofs_latch & 7))
+                    & 0x3FF;
+                self.bgofs_latch = v;
+                self.hofs_latch = v;
+            }
+            0x0E | 0x10 | 0x12 | 0x14 => {
+                let n = usize::from((reg - 0x0E) / 2);
+                self.vofs[n] = (u16::from(v) << 8 | u16::from(self.bgofs_latch)) & 0x3FF;
+                self.bgofs_latch = v;
+            }
             0x1B => {
                 self.m7a = i16::from_le_bytes([self.m7_latch, v]);
                 self.m7_latch = v;
@@ -128,6 +189,13 @@ impl Ppu {
             }
             0x1D..=0x20 => self.m7_latch = v,
             0x21 => self.cgram.set_index(v),
+            0x32 => {
+                for (bit, ch) in [(0x20, 0), (0x40, 1), (0x80, 2)] {
+                    if v & bit != 0 {
+                        self.fixed[ch] = v & 0x1F;
+                    }
+                }
+            }
             0x22 => {
                 let ok = self.cgram_open(a);
                 self.cgram.write(v, ok);

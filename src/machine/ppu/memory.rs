@@ -213,6 +213,11 @@ impl Oam {
         self.addr = self.reload << 1;
     }
 
+    /// The word address `$2102/3` last set.
+    pub fn reload_word(&self) -> u16 {
+        self.reload
+    }
+
     /// At the start of vblank (if the screen is on) the address is reloaded.
     pub fn reload_address(&mut self) {
         self.addr = self.reload << 1;

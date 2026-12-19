@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 pub mod asm;
+pub mod png;
 
 /// A path under the repository root.
 pub fn root(rel: &str) -> PathBuf {
