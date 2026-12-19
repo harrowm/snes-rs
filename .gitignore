@@ -1,0 +1,11 @@
+/target
+# System ROMs and games are never committed or published (see plan.md).
+/roms/*
+/games/*
+/testdata/*
+!/roms/README.md
+!/games/README.md
+!/testdata/README.md
+# Scratch
+mutants.out*
+*.profraw
