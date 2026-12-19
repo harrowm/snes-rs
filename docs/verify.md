@@ -13,8 +13,7 @@
 - V14: mode 7 EXTBG priority order (guessed: BG2.1, BG1, OBJ1, OBJ0, BG2.0 behind the top sprites); hi-res scroll units; colour math
   in hi-res output; mosaic block alignment in hi-res modes. Mode 7 transform matches krom Perspective and Mode7HDMA pixel for pixel.
 - V15: Super FX cycle counts are approximate; pixel caches are not modelled (pixels go straight to RAM); cache lines load whole.
-- V16: a channel enabled in HDMAEN is skipped by general DMA ($420B). Needed by krom's GSU plot demos. The 4bpp 256x128 demos still fail:
-  they wait for scanline 177 with a software H/V latch and then DMA 16 KiB; our timing there is unexplained (raw $420B value was $B3).
+- V16: a channel enabled in HDMAEN is skipped by general DMA ($420B). Needed by krom's GSU plot demos. The 4bpp 256x128 demos failed until DMA channel registers were made to power on as $FF (fixed).
 
 ### V15 follow-up: what Star Fox shows (2026-12-19)
 
@@ -23,3 +22,18 @@ the training run and Corneria, and the picture changes 12-21 times a second agai
 real-hardware playthrough. The intro, title, map, Corneria briefing and stage 1 match that recording
 frame for frame by eye. So gross Super FX timing is plausible; exact per-instruction counts and the pixel
 caches are still unverified, and need a hardware capture to settle.
+
+### AccuracySNES results (2026-12-19)
+
+`tests/accuracysnes.rs` runs the self-reporting AccuracySNES ROM: 298 of 304 Scored tests pass (277 before this
+work). Still failing, tracked in `tests/data/accuracysnes_failing.txt` (the list may only shrink):
+- **E4.01**: checks the real boot ROM's bytes. Ours is our own clean-room code, so this fails by design.
+- **C1.08, C3.12, C7.10**: OAM and CGRAM accesses during active display use an address the renderer drives. They
+  need a dot-accurate PPU (plan step 4).
+- **A5.S17 (V17)**: WDM timing. m65c816 models WDM as an opcode fetch plus an internal cycle and passes all
+  SingleStepTests vectors; whether hardware reads the signature byte instead is unconfirmed, so no issue raised yet.
+- **E9.13 (V18)**: the echo FIR test. It passed or failed depending on boot-ROM timing, so it is sensitive to where
+  the echo ring pointer is when the previous test ends. Not understood yet.
+Fixed from the ROM's findings: sprite range/time-over flags and the 34-sliver rule, `$213E` open-bus bit, VRAM read
+latch order, no `$2180` write from WRAM by DMA, SPC700 TEST register (timer halt, write protect, wait states), boot ROM
+zero-fill of `$01-$EF`, OUTX scale (top 8 bits of the 15-bit sample), KON holds the last value written.

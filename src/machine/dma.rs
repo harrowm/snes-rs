@@ -174,7 +174,10 @@ impl Snes {
                 let b = c.bbad.wrapping_add(pattern[i % pattern.len()]);
                 i += 1;
                 let a = u32::from(c.a1b) << 16 | u32::from(c.a1t);
-                if c.b_to_a() {
+                if b == 0x80 && is_wram(a) && !c.b_to_a() {
+                    // WRAM cannot serve both buses at once: a write to `$2180` from WRAM never happens
+                    // (the addresses still step). The other way does write, with an invalid value.
+                } else if c.b_to_a() {
                     let v = self.read_b(b);
                     self.a_write(a, v);
                 } else {
@@ -285,6 +288,12 @@ impl Snes {
         }
         8 * pattern.len() as u64
     }
+}
+
+/// Is the A-bus address `a` (bank:offset) in the console's own work RAM?
+fn is_wram(a: u32) -> bool {
+    let (bank, off) = ((a >> 16) as u8, a as u16);
+    matches!(bank, 0x7E | 0x7F) || (bank & 0x7F < 0x40 && off < 0x2000)
 }
 
 #[cfg(test)]

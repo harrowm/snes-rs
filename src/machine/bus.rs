@@ -49,6 +49,8 @@ pub struct Snes {
     pub joypads: Joypads,
     /// Master clocks the CPU is held for by HDMA, to be added to the clock as it moves.
     pub(super) stall: u64,
+    /// Master clock (within the current line) at which the next line's sprites overflow the 32-sprite limit.
+    pub(super) range_over_at: Option<u64>,
     /// When the auto-joypad read finishes, if one is running.
     pub(super) auto_joypad_end: Option<u64>,
     pub(super) wram_addr: u32,
@@ -72,6 +74,7 @@ impl Snes {
             dma: Dma::default(),
             joypads: Joypads::default(),
             stall: 0,
+            range_over_at: None,
             auto_joypad_end: None,
             wram_addr: 0,
             open_bus: 0,
@@ -143,9 +146,39 @@ impl Snes {
         }
     }
 
+    /// The sprite hardware's `$213E` flags (fullsnes "PPU H/V timing"): both reset at the start of the picture,
+    /// range over (bit 6) is set `2 * index` dots into the line before the sprites paint, time over
+    /// (bit 7) at the start of the line they paint on. Only evaluated with the screen on.
+    fn sprite_flag_events(&mut self, v: u64, h0: u64, h1: u64) {
+        let last = self.vblank_start();
+        let shown = |line: u64| (1..last).contains(&line);
+        if h0 == 0 {
+            self.range_over_at = None;
+            if !self.ppu.forced_blank() {
+                if v == 0 {
+                    self.ppu.obj_over = 0;
+                }
+                if shown(v + 1) {
+                    self.range_over_at = self
+                        .ppu
+                        .obj_eval((v + 1) as usize)
+                        .range_over_at
+                        .map(|k| 8 * k as u64);
+                }
+                if shown(v) && self.ppu.obj_eval(v as usize).time_over {
+                    self.ppu.obj_over |= 0x80;
+                }
+            }
+        }
+        if self.range_over_at.is_some_and(|at| h0 <= at && at < h1) {
+            self.ppu.obj_over |= 0x40;
+        }
+    }
+
     /// Events inside line `v` for clocks `h0..h1`.
     fn line_events(&mut self, v: u64, h0: u64, h1: u64) {
         let hit = |at: u64| h0 <= at && at < h1;
+        self.sprite_flag_events(v, h0, h1);
         if hit(NMI_AT) {
             if v == self.vblank_start() {
                 // The sprite memory address goes back to the `$2102/3` value (screen on only).

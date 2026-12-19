@@ -75,9 +75,10 @@ fn voice_registers_report_envelope_and_output() {
     key_on(&mut a, 1);
     run(&mut a, 40);
     assert_eq!(a.io.dsp_regs[0x08], 0x7F); // ENVX = env >> 4
+    // OUTX is the top eight bits of the 15-bit sample after the envelope (bits 14-7).
     assert_eq!(
         a.io.dsp_regs[0x09] as i8,
-        (((0x3800 * 0x7F0) >> 11) >> 8) as i8
+        (((0x3800 * 0x7F0) >> 11) >> 7) as i8
     );
 }
 

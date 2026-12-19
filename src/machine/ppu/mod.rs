@@ -52,6 +52,8 @@ pub struct Ppu {
     pub line_hires: Vec<bool>,
     /// Open-bus values of PPU1 and PPU2 (`$2134-$2136,$2138-$213A,$213E` and `$213B-$213D,$213F`).
     ppu1_bus: u8,
+    /// `$213E` bits 7 (time over) and 6 (range over): set by the bus as the beam passes the events.
+    pub obj_over: u8,
     ppu2_bus: u8,
 }
 
@@ -85,6 +87,7 @@ impl Default for Ppu {
             framebuffer: vec![0xFF00_0000; 512 * 480],
             line_hires: vec![false; 240],
             ppu1_bus: 0,
+            obj_over: 0,
             ppu2_bus: 0,
         }
     }
@@ -297,8 +300,8 @@ impl Ppu {
                 v
             }
             0x3E => {
-                // Bit 5 is open bus, 4-0 the PPU1 version (1). Time/range-over come from the renderer.
-                let v = (self.regs[0x3E] & 0xC0) | (self.ppu1_bus & 0x20) | 0x01;
+                // Bit 5 reads 0 (master mode), bit 4 is open bus, 3-0 the PPU1 version (1). Time/range-over are set as the beam passes the sprite events.
+                let v = (self.obj_over & 0xC0) | (self.ppu1_bus & 0x10) | 0x01;
                 self.ppu1_bus = v;
                 v
             }

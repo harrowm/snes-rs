@@ -92,8 +92,9 @@ impl Vram {
     pub fn read_low(&mut self) -> u8 {
         let v = self.prefetch as u8;
         if self.vmain & 0x80 == 0 {
-            self.increment();
+            // The latch is refilled from the address as it stands, and only then does it step.
             self.prefetch = self.words[self.effective()];
+            self.increment();
         }
         v
     }
@@ -102,8 +103,9 @@ impl Vram {
     pub fn read_high(&mut self) -> u8 {
         let v = (self.prefetch >> 8) as u8;
         if self.vmain & 0x80 != 0 {
-            self.increment();
+            // The latch is refilled from the address as it stands, and only then does it step.
             self.prefetch = self.words[self.effective()];
+            self.increment();
         }
         v
     }
@@ -345,13 +347,21 @@ mod tests {
             0x34,
             "low reads do not advance when increment is on high"
         );
+        // A read returns the latch, refills it from the address as it stands, then steps the
+        // address (SNESdev wiki, PPU registers): the word just read is fetched once more.
         assert_eq!(v.read_high(), 0x12);
-        assert_eq!(v.read_high(), 0x56, "the prefetch moved on to word 6");
+        assert_eq!(
+            v.read_high(),
+            0x12,
+            "the latch was refilled from word 5 before the step"
+        );
+        assert_eq!(v.read_high(), 0x56, "now it holds word 6");
         v.write_vmain(0);
         v.write_addr_low(5);
         assert_eq!(v.read_low(), 0x34);
+        assert_eq!(v.read_low(), 0x34);
         assert_eq!(v.read_low(), 0x78);
-        assert_eq!(v.read_high(), 0, "the prefetch is word 7, which is empty");
+        assert_eq!(v.read_high(), 0, "the latch holds word 7, which is empty");
     }
 
     #[test]

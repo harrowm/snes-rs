@@ -280,7 +280,8 @@ impl Dsp {
             v.out = out;
             prev_out = out;
             regs[base + 8] = (v.env >> 4) as u8;
-            regs[base + 9] = (out >> 8) as u8;
+            // OUTX is the top eight bits of the 15-bit sample after the envelope (fullsnes).
+            regs[base + 9] = (out >> 7) as u8;
 
             let vl = i32::from(regs[base] as i8);
             let vr = i32::from(regs[base + 1] as i8);
@@ -382,14 +383,20 @@ impl Dsp {
                 Mode::Decay => ((adsr1 >> 4 & 7) * 2 + 16, exp),
                 _ => (adsr2 & 31, exp),
             };
+            let boundary = (i32::from(adsr2 >> 5) + 1) * 0x100;
             if self.rate_hits(rate) {
-                v.env = (env + step).clamp(0, 0x7FF);
+                let next = (env + step).clamp(0, 0x7FF);
+                // The sustain test looks at the level the step would reach, and the step that
+                // would reach the boundary is the one that does not happen (AccuracySNES E7.07).
+                if v.mode == Mode::Decay && (next >> 8) < boundary >> 8 {
+                    v.mode = Mode::Sustain;
+                } else {
+                    v.env = next;
+                }
             }
             match v.mode {
                 Mode::Attack if v.env >= 0x7E0 => v.mode = Mode::Decay,
-                Mode::Decay if v.env <= (i32::from(adsr2 >> 5) + 1) * 0x100 => {
-                    v.mode = Mode::Sustain
-                }
+                Mode::Decay if v.env <= boundary => v.mode = Mode::Sustain,
                 _ => {}
             }
         } else if gain & 0x80 == 0 {

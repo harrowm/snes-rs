@@ -94,16 +94,41 @@ pub struct Io {
     pub clock: u64,
 }
 
+/// SPC700 clocks one access takes, and clocks the timers see while it runs, for each wait selector
+/// of the `$F0` TEST register (fullsnes: 0/1/4/9 extra clocks for the CPU; the timers are not
+/// slowed by the 4 and 9 glitch, so they count 1/2/4/8, as the AccuracySNES E3.09 check measures).
+const ACCESS_CLOCKS: [(u8, u8); 4] = [(1, 1), (2, 2), (5, 4), (10, 8)];
+
 impl Io {
-    fn tick(&mut self) {
-        self.clock += 1;
-        if self.clock % u64::from(CLOCKS_PER_SAMPLE) == 0 {
-            let s = self.dsp.sample(&mut self.dsp_regs, &mut self.ram);
-            self.samples.push(s);
+    /// One bus access, with the wait selector `sel` (0-3) of the memory it touches.
+    fn tick(&mut self, sel: u8) {
+        let (cpu, timer) = ACCESS_CLOCKS[usize::from(sel & 3)];
+        for _ in 0..cpu {
+            self.clock += 1;
+            if self.clock % u64::from(CLOCKS_PER_SAMPLE) == 0 {
+                let s = self.dsp.sample(&mut self.dsp_regs, &mut self.ram);
+                self.samples.push(s);
+            }
         }
-        self.timers[0].tick(128);
-        self.timers[1].tick(128);
-        self.timers[2].tick(16);
+        // The timers run only with TEST bit 0 clear and bit 3 set.
+        if self.test & 0x09 == 0x08 {
+            for _ in 0..timer {
+                self.timers[0].tick(128);
+                self.timers[1].tick(128);
+                self.timers[2].tick(16);
+            }
+        }
+    }
+
+    /// The wait selector for an access to `addr`: RAM uses TEST bits 4-5, registers and the boot
+    /// ROM use bits 6-7.
+    fn wait_select(&self, addr: u16) -> u8 {
+        let io = matches!(addr, 0xF0..=0xFF) && addr < 0x100 || addr >= 0xFFC0 && self.ipl_enabled;
+        if io {
+            self.test >> 6
+        } else {
+            self.test >> 4 & 3
+        }
     }
 
     /// Read without side effects or time passing.
@@ -143,7 +168,7 @@ impl Io {
 
 impl Bus for Io {
     fn read(&mut self, addr: u16) -> u8 {
-        self.tick();
+        self.tick(self.wait_select(addr));
         let v = self.peek(addr);
         if let 0xFD..=0xFF = addr {
             self.timers[usize::from(addr - 0xFD)].out = 0; // reading clears the counter
@@ -152,9 +177,12 @@ impl Bus for Io {
     }
 
     fn write(&mut self, addr: u16, v: u8) {
-        self.tick();
-        // Writes always reach RAM underneath, even where a register or the ROM is overlaid.
-        self.ram[usize::from(addr)] = v;
+        self.tick(self.wait_select(addr));
+        // Writes always reach RAM underneath, even where a register or the ROM is overlaid,
+        // unless TEST bit 1 turns RAM writes off.
+        if self.test & 0x02 != 0 {
+            self.ram[usize::from(addr)] = v;
+        }
         match addr {
             0xF0 => self.test = v,
             0xF1 => self.control(v),
@@ -164,7 +192,8 @@ impl Bus for Io {
                     match self.dsp_addr {
                         0x7C => self.dsp_regs[0x7C] = 0, // any write clears ENDX
                         0x4C => {
-                            self.dsp.kon_latch |= v;
+                            // KON holds the last value written; the DSP looks at it every other sample.
+                            self.dsp.kon_latch = v;
                             self.dsp_regs[0x4C] = v;
                         }
                         a => self.dsp_regs[usize::from(a)] = v,
@@ -179,7 +208,7 @@ impl Bus for Io {
     }
 
     fn idle(&mut self) {
-        self.tick();
+        self.tick(self.test >> 4 & 3);
     }
 }
 
@@ -215,7 +244,7 @@ impl Apu {
             dsp_regs: [0; 128],
             dsp: Dsp::new(),
             samples: Vec::new(),
-            test: 0,
+            test: 0x0A,
             ram_ff: [0; 2],
             clock: 0,
         };

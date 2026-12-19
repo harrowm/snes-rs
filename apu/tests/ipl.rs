@@ -23,6 +23,10 @@ fn rom_matches_a_fresh_assembly() {
     let built: Vec<u8> = (0xFFC0..=0xFFFFu32)
         .map(|a| assembly.image.byte_at(a).unwrap_or(0))
         .collect();
+    if std::env::var_os("UPDATE_IPL").is_some() {
+        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/ipl/ipl.bin"), &built).unwrap();
+        return;
+    }
     assert_eq!(built, spc700_dsp::apu::IPL);
 }
 
@@ -37,14 +41,14 @@ fn run(apu: &mut Apu, limit: u64, done: impl Fn(&Apu) -> bool) {
 #[test]
 fn boot_signature_appears_on_ports_0_and_1() {
     let mut apu = Apu::new();
-    run(&mut apu, 1000, |a| a.cpu_read(1) == 0xBB);
+    run(&mut apu, 6000, |a| a.cpu_read(1) == 0xBB);
     assert_eq!((apu.cpu_read(0), apu.cpu_read(1)), (0xAA, 0xBB));
 }
 
 /// What the main CPU's side of the protocol does.
 fn upload(apu: &mut Apu, addr: u16, data: &[u8], first: bool, run_after: Option<u16>) {
     if first {
-        run(apu, 1000, |a| a.cpu_read(1) == 0xBB);
+        run(apu, 6000, |a| a.cpu_read(1) == 0xBB);
     }
     let cmd = if first {
         0xCC
@@ -57,11 +61,11 @@ fn upload(apu: &mut Apu, addr: u16, data: &[u8], first: bool, run_after: Option<
     apu.cpu_write(3, hi);
     apu.cpu_write(1, flag.max(1));
     apu.cpu_write(0, cmd);
-    run(apu, 1000, |a| a.cpu_read(0) == cmd);
+    run(apu, 6000, |a| a.cpu_read(0) == cmd);
     for (i, &b) in data.iter().enumerate() {
         apu.cpu_write(1, b);
         apu.cpu_write(0, i as u8);
-        run(apu, 1000, |a| a.cpu_read(0) == i as u8);
+        run(apu, 6000, |a| a.cpu_read(0) == i as u8);
         assert_eq!(apu.cpu_read(0), i as u8, "byte {i} not acknowledged");
     }
     if let Some(entry) = run_after {
@@ -71,7 +75,7 @@ fn upload(apu: &mut Apu, addr: u16, data: &[u8], first: bool, run_after: Option<
         apu.cpu_write(3, hi);
         apu.cpu_write(1, 0);
         apu.cpu_write(0, cmd);
-        run(apu, 1000, |a| a.cpu_read(0) == cmd);
+        run(apu, 6000, |a| a.cpu_read(0) == cmd);
     }
 }
 

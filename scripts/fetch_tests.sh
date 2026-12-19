@@ -42,4 +42,8 @@ mkdir -p games/tests/rustysnes/accuracysnes games/tests/rustysnes/undisbeliever
 for f in accuracysnes accuracysnes-hirom accuracysnes-exhirom accuracysnes-pal; do
   curl -fsSL -o games/tests/rustysnes/accuracysnes/$f.sfc $RS/AccuracySNES/build/$f.sfc
 done
+# Its test catalogue (index -> id, name, provenance tier) and error-code dictionary: documentation for the ROM.
+for f in SOURCE_CATALOG.tsv ERROR_CODES.md README.md; do
+  curl -fsSL -o games/tests/rustysnes/accuracysnes/$f $RS/AccuracySNES/$f
+done
 echo "Done."

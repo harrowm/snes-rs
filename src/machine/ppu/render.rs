@@ -262,37 +262,7 @@ impl Ppu {
         let obsel = reg(self, 0x01);
         let name_base = usize::from(obsel & 7) << 13;
         let name_gap = (usize::from(obsel >> 3 & 3) + 1) << 12;
-        // With priority rotation the first sprite is the one `$2102/3` points at.
-        let first = if self.oam.priority_rotation {
-            usize::from(self.oam.reload_word() >> 1) & 127
-        } else {
-            0
-        };
-        // Range evaluation: the first 32 sprites on this line, in priority order.
-        let mut on_line: Vec<Sprite> = Vec::with_capacity(32);
-        for k in 0..128 {
-            let s = self.sprite((first + k) & 127, obsel >> 5);
-            let line = v.wrapping_sub(1 + usize::from(s.y)) & 0xFF;
-            if line >= s.h || s.x <= -(s.w as i32) || s.x >= 256 {
-                continue;
-            }
-            if on_line.len() == 32 {
-                break;
-            }
-            on_line.push(Sprite { line, ..s });
-        }
-        // Time evaluation: at most 34 eight-pixel slivers; later sprites lose theirs.
-        let mut budget = 34usize;
-        let mut drawn: Vec<Sprite> = Vec::new();
-        for s in on_line {
-            let need = s.w / 8;
-            if need > budget {
-                budget = 0;
-                continue;
-            }
-            budget -= need;
-            drawn.push(s);
-        }
+        let drawn = self.obj_eval(v).drawn;
         // The first sprite in order wins, so draw the last first.
         for s in drawn.iter().rev() {
             let line = if s.attr & 0x80 != 0 {
@@ -304,7 +274,7 @@ impl Ppu {
             let table = if s.attr & 1 != 0 { name_gap } else { 0 };
             for col in 0..s.w {
                 let sx = s.x + col as i32;
-                if !(0..256).contains(&sx) {
+                if !(0..256).contains(&sx) || s.keep >> (col / 8) & 1 == 0 {
                     continue;
                 }
                 let c = if s.attr & 0x40 != 0 {
@@ -329,6 +299,55 @@ impl Ppu {
         }
     }
 
+    /// Run the sprite hardware's two limits for scanline `v`: the first 32 sprites that touch the line
+    /// (a sprite at X = -256 is off screen but still takes a slot), then at most 34 eight-pixel slivers,
+    /// taken from the highest-numbered sprite down, so the lowest-numbered lose theirs first.
+    pub(crate) fn obj_eval(&self, v: usize) -> ObjEval {
+        let obsel = reg(self, 0x01);
+        // With priority rotation the first sprite is the one `$2102/3` points at.
+        let first = if self.oam.priority_rotation {
+            usize::from(self.oam.reload_word() >> 1) & 127
+        } else {
+            0
+        };
+        let mut chosen: Vec<Sprite> = Vec::with_capacity(32);
+        let mut range_over_at = None;
+        for k in 0..128 {
+            let s = self.sprite((first + k) & 127, obsel >> 5);
+            let line = v.wrapping_sub(1 + usize::from(s.y)) & 0xFF;
+            if line >= s.h || !(s.x > -(s.w as i32) || s.x == -256) {
+                continue;
+            }
+            if chosen.len() == 32 {
+                range_over_at = Some(k);
+                break;
+            }
+            chosen.push(Sprite { line, ..s });
+        }
+        let mut budget = 34usize;
+        let mut time_over = false;
+        for s in chosen.iter_mut().rev() {
+            s.keep = 0xFF;
+            for c in 0..s.w / 8 {
+                let x0 = s.x + 8 * c as i32;
+                // Only slivers on screen count, except that a sprite at X = -256 counts them all.
+                if s.x == -256 || (x0 < 256 && x0 + 8 > 0) {
+                    if budget == 0 {
+                        s.keep &= !(1 << c);
+                        time_over = true;
+                    } else {
+                        budget -= 1;
+                    }
+                }
+            }
+        }
+        ObjEval {
+            drawn: chosen,
+            range_over_at,
+            time_over,
+        }
+    }
+
     /// OAM entry `i` decoded for OBSEL size select `sel`.
     pub(crate) fn sprite(&self, i: usize, sel: u8) -> Sprite {
         let b = &self.oam.bytes;
@@ -342,6 +361,7 @@ impl Ppu {
             w,
             h,
             line: 0,
+            keep: 0xFF,
         }
     }
 
@@ -536,6 +556,18 @@ pub(crate) struct Sprite {
     pub(crate) w: usize,
     pub(crate) h: usize,
     line: usize,
+    /// Which eight-pixel slivers (bit per sliver, left to right on screen) survived the per-line limit.
+    keep: u8,
+}
+
+/// What the sprite hardware makes of one scanline (SNESdev wiki "Sprites", fullsnes "PPU OAM load").
+pub(crate) struct ObjEval {
+    /// The sprites to draw, in priority order, with the slivers that survived the limit.
+    drawn: Vec<Sprite>,
+    /// The evaluation step at which a 33rd sprite was found (`$213E` bit 6 is set `2 * k` dots in).
+    pub(crate) range_over_at: Option<usize>,
+    /// More than 34 slivers wanted painting (`$213E` bit 7).
+    pub(crate) time_over: bool,
 }
 
 /// Width and height of a sprite for OBSEL size select `sel` (0-7) and the OAM size bit.
