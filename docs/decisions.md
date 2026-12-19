@@ -20,3 +20,8 @@
   follows. Hi-res is 512 pixels per line in the framebuffer, 256 otherwise (every pixel doubled).
 - **D11 Visual oracle**: krom ships a screenshot beside most PPU demos. `tests/ppu_krom.rs` runs each ROM 150 frames and compares with
   its PNG (channel tolerance 4); `tests/data/ppu_krom_expected.txt` is a ratchet of minimum similarity per ROM.
+- **D12 Boot ROM**: `apu/ipl/ipl.s` is our own 64-byte SPC700 boot ROM, assembled with `as65c816` (the build is checked against
+  `ipl.bin` in a test). It speaks the documented upload protocol but is not byte-identical to Nintendo's, so blargg's
+  `spc_smp` "verify IPL ROM" check fails unless a real dump is supplied in `roms/spc700.rom`.
+- **D13 Sound timing**: the APU is run lazily to `master_clock * 1.024 MHz / 21.477 MHz` before every main-CPU bus access, one
+  SPC700 instruction at a time. The DSP makes a sample every 32 SPC700 clocks; the model is sample-granular, not 32-slot.

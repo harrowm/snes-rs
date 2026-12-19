@@ -18,6 +18,7 @@ members = ["apu"]
 [dependencies]
 m65c816 = { version = "0.2.5", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
+spc700-dsp = { path = "apu", version = "0.1.0" }
 
 [dev-dependencies]
 as65c816 = { version = "0.9.7", default-features = false }

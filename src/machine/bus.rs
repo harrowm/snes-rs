@@ -28,6 +28,9 @@ const HDMA_INIT_AT: u64 = 6;
 const HDMA_AT: u64 = 1104;
 /// A visible line is drawn this far in, from the registers as they stand *(verify V3)*.
 const RENDER_AT: u64 = 1096;
+/// The sound CPU's clock and the main master clock (NTSC), in Hz.
+const APU_CLOCK_HZ: u64 = 1_024_000;
+const MASTER_CLOCK_HZ: u64 = 21_477_272;
 /// The auto-joypad read starts this far into the first vblank line and takes this long *(verify V3)*.
 const AUTO_JOYPAD_AT: u64 = 130;
 const AUTO_JOYPAD_CLOCKS: u64 = 4224;
@@ -38,9 +41,10 @@ pub struct Snes {
     pub ppu: Ppu,
     pub io: CpuIo,
     pub beam: Beam,
-    /// The four APU mailbox ports: written by the CPU / written by the APU.
-    pub apu_in: [u8; 4],
-    pub apu_out: [u8; 4],
+    /// The sound system behind the four ports at `$2140-$2143`.
+    pub apu: spc700_dsp::Apu,
+    /// Master clocks run so far, to pace the APU's own 1.024 MHz clock against.
+    apu_master: u64,
     pub dma: Dma,
     pub joypads: Joypads,
     /// Master clocks the CPU is held for by HDMA, to be added to the clock as it moves.
@@ -63,8 +67,8 @@ impl Snes {
             ppu: Ppu::default(),
             io: CpuIo::default(),
             beam: Beam::default(),
-            apu_in: [0; 4],
-            apu_out: [0; 4],
+            apu: spc700_dsp::Apu::new(),
+            apu_master: 0,
             dma: Dma::default(),
             joypads: Joypads::default(),
             stall: 0,
@@ -75,6 +79,12 @@ impl Snes {
             nmi_edge: false,
             irq_flag: false,
         }
+    }
+
+    /// Swap in a real dump of the SPC700 boot ROM (`roms/spc700.rom`) and restart the sound CPU.
+    pub fn set_apu_boot_rom(&mut self, rom: [u8; 64]) {
+        self.apu.set_ipl(rom);
+        self.apu_master = 0;
     }
 
     pub fn vblank_start(&self) -> u64 {
@@ -110,6 +120,9 @@ impl Snes {
 
     /// Move the master clock on, running the beam events that fall inside.
     pub fn advance(&mut self, mut clocks: u64) {
+        self.apu_master += clocks;
+        self.apu
+            .run_until(self.apu_master * APU_CLOCK_HZ / MASTER_CLOCK_HZ);
         while clocks > 0 {
             let step = clocks.min(LINE_CLOCKS - self.beam.h);
             let h0 = self.beam.h;
@@ -202,7 +215,7 @@ impl Snes {
     fn read_register(&mut self, off: u16) -> u8 {
         match off {
             0x2100..=0x213F => self.read_ppu(off as u8),
-            0x2140..=0x217F => self.apu_out[usize::from(off & 3)],
+            0x2140..=0x217F => self.apu.cpu_read(usize::from(off & 3)),
             0x2180 => {
                 let v = self.wram[self.wram_addr as usize];
                 self.wram_addr = (self.wram_addr + 1) & 0x1_FFFF;
@@ -261,7 +274,7 @@ impl Snes {
                 let a = self.access();
                 self.ppu.write(off as u8, v, a);
             }
-            0x2140..=0x217F => self.apu_in[usize::from(off & 3)] = v,
+            0x2140..=0x217F => self.apu.cpu_write(usize::from(off & 3), v),
             0x2180 => {
                 self.wram[self.wram_addr as usize] = v;
                 self.wram_addr = (self.wram_addr + 1) & 0x1_FFFF;

@@ -7,3 +7,6 @@
 - V5: multiply/divide step lengths (8 / 16 steps of 8 clocks), partial results, RDDIV after a multiply.
 - V6: memory map. V7: controller shift register returns 1 after 16 bits. V8: DMA transfer patterns and costs.
 - V9: layer priority lists, sprite range/time evaluation (32 sprites, 34 slivers), colour-math half rule, window logic, BG row = scanline + scroll.
+- V10: SPC700 register map and timer behaviour (`$F0-$FF`); checked by blargg `spc_timer` and `spc_mem_access_times` (both pass).
+- V12: S-DSP voice ordering within a sample, key-on 5-sample delay, decay-to-sustain boundary rule, echo details. `spc_dsp6` still fails at `Echo/echo calc`.
+- V13: KON/KOFF are polled every other sample (per fullsnes); not yet confirmed by a test.

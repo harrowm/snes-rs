@@ -10,3 +10,6 @@ src/machine/mod.rs 99
 src/machine/dma.rs 97
 src/machine/joypad.rs 99
 src/machine/ppu/render.rs 96
+apu/src/smp.rs 98
+apu/src/dsp.rs 93
+apu/src/apu.rs 89

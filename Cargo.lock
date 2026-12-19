@@ -523,6 +523,7 @@ dependencies = [
  "png",
  "proptest",
  "serde",
+ "spc700-dsp",
 ]
 
 [[package]]

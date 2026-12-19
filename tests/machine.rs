@@ -241,9 +241,9 @@ fn apu_ports_are_separate_in_and_out() {
     let c = run(&format!(
         "{START} lda #$77\n sta $2140\n lda $2140\n sta $7E0000\n stp"
     ));
-    assert_eq!(c.snes.apu_in[0], 0x77);
-    assert_eq!(
-        c.snes.wram[0], 0,
+    assert_eq!(c.snes.apu.io.from_cpu[0], 0x77);
+    assert_ne!(
+        c.snes.wram[0], 0x77,
         "a read gets what the APU wrote, not what the CPU wrote"
     );
 }
