@@ -11,3 +11,7 @@
   (Apache-2.0 repo; we take ROMs only, no emulator source read). CI runs the script with a cache.
 - **D7 Timing core**: the machine's `advance(clocks)` splits at line boundaries and fires beam events (NMI flag at h=2, H/V IRQ at
   `htime*4+14`), CPU cycles cost 6/8/12 by address and a refresh stop of 40 clocks passes h=538. Verified by the op_timing golden file.
+- **D8 DMA/HDMA**: GPDMA runs inline in the `$420B` write (CPU held); HDMA runs from beam events (init at line 0 h=6, a unit at h=1104 of each
+  visible line) and its cost is added to the clock through `Snes::stall`, so it can fire during a GPDMA without recursion.
+- **D9 op_timing**: the golden file is now ours (DMA is real, so refresh alignment differs from the toy host's); the datasheet check from
+  m65c816 is the independent oracle.

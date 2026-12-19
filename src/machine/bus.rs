@@ -8,6 +8,8 @@
 
 use super::clock::{Beam, LINE_CLOCKS, REFRESH_AT, REFRESH_CLOCKS, cycle_clocks};
 use super::cpu_io::{CpuIo, IrqMode};
+use super::dma::Dma;
+use super::joypad::Joypads;
 use super::ppu::{Access, Ppu};
 use crate::cart::Cartridge;
 
@@ -21,6 +23,12 @@ const NMI_AT: u64 = 2;
 /// The IRQ fires this many clocks after the H position matches *(verify V3)*.
 const IRQ_H_DELAY: u64 = 14;
 const IRQ_V_ONLY_AT: u64 = 10;
+/// HDMA is set up this far into line 0 and transfers this far into each visible line *(verify V3)*.
+const HDMA_INIT_AT: u64 = 6;
+const HDMA_AT: u64 = 1104;
+/// The auto-joypad read starts this far into the first vblank line and takes this long *(verify V3)*.
+const AUTO_JOYPAD_AT: u64 = 130;
+const AUTO_JOYPAD_CLOCKS: u64 = 4224;
 
 pub struct Snes {
     pub cart: Cartridge,
@@ -31,8 +39,12 @@ pub struct Snes {
     /// The four APU mailbox ports: written by the CPU / written by the APU.
     pub apu_in: [u8; 4],
     pub apu_out: [u8; 4],
-    /// `$4300-$437F`, stored until DMA is implemented.
-    pub dma_regs: [u8; 0x80],
+    pub dma: Dma,
+    pub joypads: Joypads,
+    /// Master clocks the CPU is held for by HDMA, to be added to the clock as it moves.
+    pub(super) stall: u64,
+    /// When the auto-joypad read finishes, if one is running.
+    auto_joypad_end: Option<u64>,
     wram_addr: u32,
     /// The last value on the data bus, returned for reads nothing answers.
     pub open_bus: u8,
@@ -51,7 +63,10 @@ impl Snes {
             beam: Beam::default(),
             apu_in: [0; 4],
             apu_out: [0; 4],
-            dma_regs: [0; 0x80],
+            dma: Dma::default(),
+            joypads: Joypads::default(),
+            stall: 0,
+            auto_joypad_end: None,
             wram_addr: 0,
             open_bus: 0,
             nmi_flag: false,
@@ -102,7 +117,13 @@ impl Snes {
             if crossed {
                 self.start_of_line();
             }
-            clocks -= step;
+            if self
+                .auto_joypad_end
+                .is_some_and(|end| self.beam.total >= end)
+            {
+                self.finish_auto_joypad();
+            }
+            clocks = clocks - step + std::mem::take(&mut self.stall);
         }
     }
 
@@ -115,6 +136,16 @@ impl Snes {
             } else if v == 0 {
                 self.set_nmi_flag(false);
             }
+        }
+        if v == 0 && hit(HDMA_INIT_AT) {
+            self.hdma_init();
+        }
+        if v < self.vblank_start() && hit(HDMA_AT) {
+            self.hdma_line();
+        }
+        if v == self.vblank_start() && hit(AUTO_JOYPAD_AT) && self.io.auto_joypad() {
+            self.auto_joypad_end =
+                Some(self.beam.total - (h1 - AUTO_JOYPAD_AT) + AUTO_JOYPAD_CLOCKS);
         }
         let (htime, vtime) = (u64::from(self.io.htime), u64::from(self.io.vtime));
         let fires = match self.io.irq_mode() {
@@ -129,6 +160,11 @@ impl Snes {
     }
 
     fn start_of_line(&mut self) {}
+
+    fn finish_auto_joypad(&mut self) {
+        self.auto_joypad_end = None;
+        self.joypads.auto_read();
+    }
 
     fn set_nmi_flag(&mut self, on: bool) {
         let was = self.nmi_line();
@@ -167,7 +203,8 @@ impl Snes {
                 self.wram_addr = (self.wram_addr + 1) & 0x1_FFFF;
                 v
             }
-            0x4016 | 0x4017 => self.open_bus & 0xFC, // joypads: M2
+            0x4016 => (self.open_bus & 0xFC) | self.joypads.read_port(0),
+            0x4017 => (self.open_bus & 0xE0) | 0x1C | self.joypads.read_port(1),
             0x4210 => {
                 let v = u8::from(self.nmi_flag) << 7 | (self.open_bus & 0x70) | 0x02;
                 self.set_nmi_flag(false);
@@ -180,15 +217,18 @@ impl Snes {
             }
             0x4212 => {
                 let v = u8::from(self.in_vblank()) << 7 | u8::from(self.in_hblank()) << 6;
-                v | (self.open_bus & 0x3E)
+                v | (self.open_bus & 0x3E) | u8::from(self.auto_joypad_end.is_some())
             }
             0x4213 => self.io.wrio,
-            0x4214 => self.io.quotient as u8,
-            0x4215 => (self.io.quotient >> 8) as u8,
-            0x4216 => self.io.product_or_remainder as u8,
-            0x4217 => (self.io.product_or_remainder >> 8) as u8,
-            0x4218..=0x421F => 0, // joypads: M2
-            0x4300..=0x437F => self.dma_regs[usize::from(off - 0x4300)],
+            0x4214 => self.io.read_quotient(self.beam.total) as u8,
+            0x4215 => (self.io.read_quotient(self.beam.total) >> 8) as u8,
+            0x4216 => self.io.read_product(self.beam.total) as u8,
+            0x4217 => (self.io.read_product(self.beam.total) >> 8) as u8,
+            0x4218..=0x421F => self.joypads.auto_result(usize::from(off - 0x4218)),
+            0x4300..=0x437F => self
+                .dma
+                .read(usize::from(off - 0x4300))
+                .unwrap_or(self.open_bus),
             _ => self.open_bus,
         }
     }
@@ -210,6 +250,7 @@ impl Snes {
     }
 
     fn write_register(&mut self, off: u16, v: u8) {
+        self.io.now = self.beam.total;
         match off {
             0x2100..=0x213F => {
                 let a = self.access();
@@ -240,17 +281,25 @@ impl Snes {
                     self.latch_counters();
                 }
             }
+            0x4016 => self.joypads.write_strobe(v),
+            0x420B => {
+                self.io.write(0x0B, v);
+                self.run_dma(v);
+            }
+            0x420C => {
+                self.io.write(0x0C, v);
+                self.dma.set_hdma_enable(v);
+            }
             0x4202..=0x420D => self.io.write((off - 0x4200) as u8, v),
-            0x4300..=0x437F => self.dma_regs[usize::from(off - 0x4300)] = v,
+            0x4300..=0x437F => self.dma.write(usize::from(off - 0x4300), v),
             _ => {}
         }
     }
 }
 
-impl m65c816::Bus for Snes {
-    fn read(&mut self, addr: u32) -> u8 {
-        let clocks = cycle_clocks(addr, self.io.fast_rom);
-        self.cpu_cycle(clocks);
+impl Snes {
+    /// A read with no time charged: what a bus cycle does once its clocks are paid.
+    pub(super) fn read_nodelay(&mut self, addr: u32) -> u8 {
         let v = if let Some(i) = Self::wram_index(addr) {
             self.wram[i]
         } else if Self::is_register_area(addr) {
@@ -262,9 +311,8 @@ impl m65c816::Bus for Snes {
         v
     }
 
-    fn write(&mut self, addr: u32, value: u8) {
-        let clocks = cycle_clocks(addr, self.io.fast_rom);
-        self.cpu_cycle(clocks);
+    /// A write with no time charged.
+    pub(super) fn write_nodelay(&mut self, addr: u32, value: u8) {
         self.open_bus = value;
         if let Some(i) = Self::wram_index(addr) {
             self.wram[i] = value;
@@ -273,6 +321,40 @@ impl m65c816::Bus for Snes {
         } else {
             self.cart.write(addr, value);
         }
+    }
+
+    /// The B bus (`$2100-$21FF`) as DMA sees it.
+    pub(super) fn read_b(&mut self, reg: u8) -> u8 {
+        let v = self.read_register(0x2100 | u16::from(reg));
+        self.open_bus = v;
+        v
+    }
+
+    pub(super) fn write_b(&mut self, reg: u8, value: u8) {
+        self.open_bus = value;
+        self.write_register(0x2100 | u16::from(reg), value);
+    }
+
+    /// Is `addr` on the A bus where DMA cannot reach it (`$2100-$21FF`, `$4300-$437F`)?
+    pub(super) fn dma_blocked(addr: u32) -> bool {
+        let bank = (addr >> 16) as u8;
+        let off = addr & 0xFFFF;
+        matches!(bank, 0x00..=0x3F | 0x80..=0xBF)
+            && ((0x2100..=0x21FF).contains(&off) || (0x4300..=0x437F).contains(&off))
+    }
+}
+
+impl m65c816::Bus for Snes {
+    fn read(&mut self, addr: u32) -> u8 {
+        let clocks = cycle_clocks(addr, self.io.fast_rom);
+        self.cpu_cycle(clocks);
+        self.read_nodelay(addr)
+    }
+
+    fn write(&mut self, addr: u32, value: u8) {
+        let clocks = cycle_clocks(addr, self.io.fast_rom);
+        self.cpu_cycle(clocks);
+        self.write_nodelay(addr, value);
     }
 
     fn idle(&mut self, _addr: u32) {

@@ -175,10 +175,12 @@ const COUNTS: [usize; 27] = [
 ];
 const RESULTS: usize = 0xA08;
 
-/// SourMesen's `op_timing_test` times every addressing mode with the PPU's H/V counters. Our
-/// results must equal the golden file made (and checked against the datasheet) in m65c816.
+/// SourMesen's `op_timing_test` times every addressing mode with the PPU's H/V counters. Two checks:
+/// every timing agrees with the datasheet's cycle tables (`tests/data/snes_op_timing.expected`,
+/// made in m65c816 from the datasheet, never from a CPU core) within a refresh stop, and the exact
+/// results match our own golden file (`UPDATE_GOLDEN=1` rewrites it).
 #[test]
-fn op_timing_matches_the_golden_file() {
+fn op_timing_agrees_with_the_datasheet() {
     let Some(rom) = common::data("games/tests/sourmesen/op_timing_test/op_timing_test_v2.sfc")
     else {
         return;
@@ -202,6 +204,7 @@ fn op_timing_matches_the_golden_file() {
     let screens = tap.screens;
     assert_eq!(screens.len(), 54);
     let mut out = String::new();
+    let mut dots_of = std::collections::HashMap::new();
     for (n, (vram, wram)) in screens.iter().enumerate() {
         let text = |row: usize, col: usize, len: usize| -> String {
             vram[0x6000 + row * 32 + col..][..len]
@@ -229,9 +232,17 @@ fn op_timing_matches_the_golden_file() {
             let at = RESULTS + 2 * t;
             let dots = u16::from_le_bytes([wram[at], wram[at + 1]]);
             out += &format!("  {t} {} {dots}\n", text(row, col, 6).trim());
+            dots_of.insert((n / 27, n % 27, t), dots);
         }
     }
-    let golden = std::fs::read_to_string(common::root("tests/data/snes_op_timing.golden")).unwrap();
+    check_against_datasheet(&dots_of);
+
+    let golden_path = common::root("tests/data/snes_op_timing.golden");
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::write(&golden_path, &out).unwrap();
+        return;
+    }
+    let golden = std::fs::read_to_string(&golden_path).unwrap();
     let changed: Vec<String> = golden
         .lines()
         .zip(out.lines())
@@ -243,5 +254,55 @@ fn op_timing_matches_the_golden_file() {
         changed.is_empty() && golden.lines().count() == out.lines().count(),
         "op_timing_test results changed:\n{}",
         changed.join("\n")
+    );
+}
+
+/// The ROM reports dots, from which the measuring code's own time is not removed, and refresh adds
+/// 40 clocks per line. So the first test of the group, `CLC`, is the zero point: a test's clocks are
+/// the datasheet clocks of `CLC` plus its extra dots, times 4, less the refresh; the rest is within a
+/// dot and one or two refresh stops (`TOLERANCE`). A 6 where an 8 belongs in one of the 100
+/// instructions moves the result by more than that.
+fn check_against_datasheet(dots_of: &std::collections::HashMap<(usize, usize, usize), u16>) {
+    const TOLERANCE: f64 = 50.0;
+    let text = std::fs::read_to_string(common::root("tests/data/snes_op_timing.expected")).unwrap();
+    let expected: Vec<(usize, usize, usize, &str, f64)> = text
+        .lines()
+        .map(|l| {
+            let f: Vec<&str> = l.split(' ').collect();
+            let n = f.len();
+            (
+                f[0].parse().unwrap(),
+                f[1].parse().unwrap(),
+                f[2].parse().unwrap(),
+                f[3..n - 1].join(" ").leak() as &str,
+                f[n - 1].parse().unwrap(),
+            )
+        })
+        .collect();
+    let zero = |pass: usize| {
+        let clc = expected
+            .iter()
+            .find(|e| (e.0, e.1, e.2) == (pass, 22, 1))
+            .unwrap();
+        assert_eq!(clc.3, "CLC");
+        (f64::from(dots_of[&(pass, 22, 1)]), clc.4)
+    };
+    let zeros = [zero(0), zero(1)];
+    let mut bad = Vec::new();
+    for &(pass, group, test, label, clocks) in &expected {
+        let (clc_dots, clc_clocks) = zeros[pass];
+        let measured = (f64::from(dots_of[&(pass, group, test)]) - clc_dots) * 4.0 * 1324.0
+            / 1364.0
+            + clc_clocks;
+        if (measured - clocks).abs() > TOLERANCE {
+            bad.push(format!("pass {pass} group {group} test {test} {label}: datasheet {clocks}, measured {measured:.0}"));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{} of {} timings differ from the datasheet:\n{}",
+        bad.len(),
+        expected.len(),
+        bad.iter().take(30).cloned().collect::<Vec<_>>().join("\n")
     );
 }

@@ -2,6 +2,8 @@
 pub mod bus;
 pub mod clock;
 pub mod cpu_io;
+pub mod dma;
+pub mod joypad;
 pub mod ppu;
 
 pub use bus::Snes;

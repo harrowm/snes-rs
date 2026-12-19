@@ -11,10 +11,14 @@ pub struct CpuIo {
     pub wrio: u8,
     wrmpya: u8,
     wrdiv: u16,
-    /// `$4214/5`.
+    /// `$4214/5` once finished.
     pub quotient: u16,
-    /// `$4216/7`: multiply product or divide remainder.
+    /// `$4216/7` once finished: multiply product or divide remainder.
     pub product_or_remainder: u16,
+    /// The master clock, set by the bus before each write so a multiply or divide can start a timer.
+    pub now: u64,
+    /// Where the multiplier or divider is, if still working: (start clock, kind, inputs).
+    busy: Option<Busy>,
     /// `$4207/8` (9 bits used).
     pub htime: u16,
     /// `$4209/A` (9 bits used).
@@ -26,6 +30,24 @@ pub struct CpuIo {
     pub fast_rom: bool,
 }
 
+/// A multiply or divide in progress. The unit takes 8 / 16 steps of 8 master clocks, and a read
+/// before it ends sees the partial result *(verify V5)*.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+enum Busy {
+    Mul {
+        start: u64,
+        a: u8,
+        b: u8,
+    },
+    Div {
+        start: u64,
+        dividend: u16,
+        divisor: u8,
+    },
+}
+
+const STEP_CLOCKS: u64 = 8;
+
 impl Default for CpuIo {
     fn default() -> Self {
         CpuIo {
@@ -35,6 +57,8 @@ impl Default for CpuIo {
             wrdiv: 0xFFFF,
             quotient: 0,
             product_or_remainder: 0,
+            now: 0,
+            busy: None,
             htime: 0x1FF,
             vtime: 0x1FF,
             mdmaen: 0,
@@ -74,6 +98,55 @@ impl CpuIo {
         }
     }
 
+    /// The `$4214/5` quotient as a read at clock `now` sees it.
+    pub fn read_quotient(&self, now: u64) -> u16 {
+        match self.busy {
+            Some(Busy::Div {
+                start,
+                dividend,
+                divisor,
+            }) if now < start + 16 * STEP_CLOCKS => {
+                Self::divide_steps(dividend, divisor, ((now - start) / STEP_CLOCKS) as u32).0
+            }
+            _ => self.quotient,
+        }
+    }
+
+    /// The `$4216/7` product or remainder as a read at clock `now` sees it.
+    pub fn read_product(&self, now: u64) -> u16 {
+        match self.busy {
+            Some(Busy::Mul { start, a, b }) if now < start + 8 * STEP_CLOCKS => {
+                let steps = ((now - start) / STEP_CLOCKS) as u32;
+                u16::from(a) * (u16::from(b) & ((1u16 << steps) - 1))
+            }
+            Some(Busy::Div {
+                start,
+                dividend,
+                divisor,
+            }) if now < start + 16 * STEP_CLOCKS => {
+                Self::divide_steps(dividend, divisor, ((now - start) / STEP_CLOCKS) as u32).1
+            }
+            _ => self.product_or_remainder,
+        }
+    }
+
+    /// Restoring division after `steps` of its 16: the quotient bits found so far and the
+    /// remainder so far (the dividend's top bits shifted in).
+    fn divide_steps(dividend: u16, divisor: u8, steps: u32) -> (u16, u16) {
+        let (mut q, mut r) = (0u16, 0u32);
+        for i in 0..steps {
+            r = (r << 1) | u32::from((dividend >> (15 - i)) & 1);
+            q <<= 1;
+            if divisor != 0 && r >= u32::from(divisor) {
+                r -= u32::from(divisor);
+                q |= 1;
+            } else if divisor == 0 {
+                q |= 1;
+            }
+        }
+        (q, r as u16)
+    }
+
     /// Store a write to `$4200-$420D`. The caller handles the beam effects.
     pub fn write(&mut self, reg: u8, v: u8) {
         match reg {
@@ -81,13 +154,23 @@ impl CpuIo {
             0x01 => self.wrio = v,
             0x02 => self.wrmpya = v,
             0x03 => {
-                // Multiply: A * B into the product register.
+                // Multiply: A * B into the product register, 8 steps later. RDDIV shows B *(verify V5)*.
                 self.product_or_remainder = u16::from(self.wrmpya) * u16::from(v);
-                self.quotient = u16::from(v); // *(verify V5)*: RDDIV shows B after a multiply
+                self.quotient = u16::from(v);
+                self.busy = Some(Busy::Mul {
+                    start: self.now,
+                    a: self.wrmpya,
+                    b: v,
+                });
             }
             0x04 => self.wrdiv = (self.wrdiv & 0xFF00) | u16::from(v),
             0x05 => self.wrdiv = (self.wrdiv & 0x00FF) | u16::from(v) << 8,
             0x06 => {
+                self.busy = Some(Busy::Div {
+                    start: self.now,
+                    dividend: self.wrdiv,
+                    divisor: v,
+                });
                 if v == 0 {
                     self.quotient = 0xFFFF;
                     self.product_or_remainder = self.wrdiv;
@@ -134,6 +217,54 @@ mod tests {
         io.write(0x06, 0);
         assert_eq!(io.quotient, 0xFFFF);
         assert_eq!(io.product_or_remainder, 0x1234);
+    }
+
+    #[test]
+    fn multiply_is_partial_until_eight_steps_have_passed() {
+        let mut io = CpuIo {
+            now: 1000,
+            ..CpuIo::default()
+        };
+        io.write(0x02, 7);
+        io.write(0x03, 0b1010_0101);
+        assert_eq!(io.read_product(1000), 0, "no steps yet");
+        assert_eq!(io.read_product(1000 + 8), 7, "low bit of B only");
+        assert_eq!(io.read_product(1000 + 3 * 8), 7 * 0b101, "three low bits");
+        assert_eq!(io.read_product(1000 + 8 * 8), 7 * 0b1010_0101);
+        assert_eq!(io.read_product(1_000_000), 7 * 0b1010_0101);
+    }
+
+    #[test]
+    fn divide_is_partial_until_sixteen_steps_have_passed() {
+        let mut io = CpuIo {
+            now: 0,
+            ..CpuIo::default()
+        };
+        io.write(0x04, 0x34);
+        io.write(0x05, 0x12);
+        io.write(0x06, 10);
+        let full = (0x1234 / 10, 0x1234 % 10);
+        assert_ne!(io.read_quotient(16 * 8 - 1), full.0);
+        assert_eq!(io.read_quotient(16 * 8), full.0);
+        assert_eq!(io.read_product(16 * 8), full.1);
+        assert_eq!(
+            io.read_quotient(8),
+            0,
+            "after one step the top bit of the quotient is not set yet"
+        );
+        // Partial results are the true quotient's high bits.
+        assert_eq!(io.read_quotient(15 * 8), full.0 >> 1);
+    }
+
+    #[test]
+    fn divide_by_zero_is_all_ones_when_finished() {
+        let mut io = CpuIo::default();
+        io.write(0x04, 5);
+        io.write(0x05, 0);
+        io.write(0x06, 0);
+        assert_eq!(io.read_quotient(200), 0xFFFF);
+        assert_eq!(io.read_product(200), 5);
+        assert_eq!(io.read_quotient(16), 0b11, "each step sets a quotient bit");
     }
 
     #[test]
