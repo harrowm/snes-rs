@@ -154,6 +154,8 @@ impl Snes {
                 self.set_nmi_flag(true);
             } else if v == 0 {
                 self.set_nmi_flag(false);
+                // A new picture starts: the interlace field flips.
+                self.ppu.field = !self.ppu.field;
             }
         }
         if v == 0 && hit(HDMA_INIT_AT) {

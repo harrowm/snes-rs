@@ -25,3 +25,9 @@
   `spc_smp` "verify IPL ROM" check fails unless a real dump is supplied in `roms/spc700.rom`.
 - **D13 Sound timing**: the APU is run lazily to `master_clock * 1.024 MHz / 21.477 MHz` before every main-CPU bus access, one
   SPC700 instruction at a time. The DSP makes a sample every 32 SPC700 clocks; the model is sample-granular, not 32-slot.
+- **D14 Hi-res and interlace**: a frame has two framebuffer slots per scanline (even/odd field). In modes 5/6 each background is drawn
+  twice per line, once for the odd columns (main screen) and once for the even columns (sub screen); a 16-pixel-wide tile is two
+  consecutive 8x8 characters laid out left to right. Pseudo-hires (SETINI bit 3) only changes how the two screens are output. In
+  hi-res output the even column is the sub screen, the odd column the main screen with colour math applied.
+- **D15 krom screenshots as oracles**: several are the author's source art (the Moogle's grey is not what the PPU produces) or
+  depend on input/time (RotZoom, StarWars, Mosaic), so the ratchet uses a channel tolerance of 12 and records per-ROM minimums.

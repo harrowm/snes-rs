@@ -20,6 +20,13 @@ pub struct Ppu {
     m7_latch: u8,
     m7a: i16,
     m7b: i8,
+    /// The mode 7 matrix `[A, B, C, D]` (signed 8.8 fixed point).
+    pub m7: [i16; 4],
+    /// Mode 7 centre and scroll: 13-bit signed values.
+    pub m7x: i16,
+    pub m7y: i16,
+    pub m7hofs: i16,
+    pub m7vofs: i16,
     /// H/V counters as latched by `$2137` (or the external latch).
     latched_h: u16,
     latched_v: u16,
@@ -34,7 +41,12 @@ pub struct Ppu {
     pub vofs: [u16; 4],
     bgofs_latch: u8,
     hofs_latch: u8,
-    /// The picture so far: 512 pixels (`0xFFRRGGBB`) per scanline, 240 scanlines.
+    /// The interlace field (`$213F` bit 7): flips every frame.
+    pub field: bool,
+    /// Interlace was on for some line of the current picture (so it has twice the lines).
+    pub interlaced: bool,
+    /// The picture so far: 512 pixels (`0xFFRRGGBB`) per scanline slot; each scanline has two
+    /// slots (even/odd field), 480 in all. Without interlace only the even slots are used.
     pub framebuffer: Vec<u32>,
     /// Which scanlines were drawn in a high-resolution mode (512 distinct pixels).
     pub line_hires: Vec<bool>,
@@ -53,6 +65,11 @@ impl Default for Ppu {
             m7_latch: 0,
             m7a: 0,
             m7b: 0,
+            m7: [0; 4],
+            m7x: 0,
+            m7y: 0,
+            m7hofs: 0,
+            m7vofs: 0,
             latched_h: 0,
             latched_v: 0,
             h_second: false,
@@ -63,7 +80,9 @@ impl Default for Ppu {
             vofs: [0; 4],
             bgofs_latch: 0,
             hofs_latch: 0,
-            framebuffer: vec![0xFF00_0000; 512 * 240],
+            field: false,
+            interlaced: false,
+            framebuffer: vec![0xFF00_0000; 512 * 480],
             line_hires: vec![false; 240],
             ppu1_bus: 0,
             ppu2_bus: 0,
@@ -88,12 +107,19 @@ pub struct Frame {
 impl Ppu {
     /// The picture as drawn so far: 224 (or 239) lines, 256 wide unless a line used a high-resolution mode.
     pub fn frame(&self) -> Frame {
-        let height = if self.overscan() { 239 } else { 224 };
-        let hires = self.line_hires[..height].iter().any(|&h| h);
+        let lines = if self.overscan() { 239 } else { 224 };
+        let hires = self.line_hires[..lines].iter().any(|&h| h);
         let width = if hires { 512 } else { 256 };
+        // An interlaced picture has both fields woven together: twice the lines.
+        let (height, step) = if self.interlaced {
+            (lines * 2, 1)
+        } else {
+            (lines, 2)
+        };
         let mut pixels = Vec::with_capacity(width * height);
         for y in 0..height {
-            let line = &self.framebuffer[y * 512..(y + 1) * 512];
+            let slot = y * step;
+            let line = &self.framebuffer[slot * 512..(slot + 1) * 512];
             if hires {
                 pixels.extend_from_slice(line);
             } else {
@@ -173,21 +199,34 @@ impl Ppu {
                     & 0x3FF;
                 self.bgofs_latch = v;
                 self.hofs_latch = v;
+                self.m7hofs = self.m7_write13(v);
             }
             0x0E | 0x10 | 0x12 | 0x14 => {
                 let n = usize::from((reg - 0x0E) / 2);
                 self.vofs[n] = (u16::from(v) << 8 | u16::from(self.bgofs_latch)) & 0x3FF;
                 self.bgofs_latch = v;
+                self.m7vofs = self.m7_write13(v);
             }
             0x1B => {
                 self.m7a = i16::from_le_bytes([self.m7_latch, v]);
+                self.m7[0] = self.m7a;
                 self.m7_latch = v;
             }
             0x1C => {
                 self.m7b = v as i8;
+                self.m7[1] = i16::from_le_bytes([self.m7_latch, v]);
                 self.m7_latch = v;
             }
-            0x1D..=0x20 => self.m7_latch = v,
+            0x1D => {
+                self.m7[2] = i16::from_le_bytes([self.m7_latch, v]);
+                self.m7_latch = v;
+            }
+            0x1E => {
+                self.m7[3] = i16::from_le_bytes([self.m7_latch, v]);
+                self.m7_latch = v;
+            }
+            0x1F => self.m7x = self.m7_write13(v),
+            0x20 => self.m7y = self.m7_write13(v),
             0x21 => self.cgram.set_index(v),
             0x32 => {
                 for (bit, ch) in [(0x20, 0), (0x40, 1), (0x80, 2)] {
@@ -202,6 +241,13 @@ impl Ppu {
             }
             _ => {}
         }
+    }
+
+    /// A write-twice 13-bit signed mode 7 register: `new << 8 | old`, sign-extended from bit 12.
+    fn m7_write13(&mut self, v: u8) -> i16 {
+        let raw = u16::from(v) << 8 | u16::from(self.m7_latch);
+        self.m7_latch = v;
+        ((raw << 3) as i16) >> 3
     }
 
     /// Read a register; `None` for write-only ones (the caller returns open bus).
@@ -257,7 +303,10 @@ impl Ppu {
                 v
             }
             0x3F => {
-                let v = u8::from(self.counter_latched) << 6 | (self.ppu2_bus & 0x20) | 0x03;
+                let v = u8::from(self.field) << 7
+                    | u8::from(self.counter_latched) << 6
+                    | (self.ppu2_bus & 0x20)
+                    | 0x03;
                 self.reset_counter_reads();
                 self.ppu2_bus = v;
                 v
@@ -418,5 +467,34 @@ mod tests {
         p.write(0x21, 2, ACTIVE);
         assert_eq!(p.read(0x3B), Some(0xBC));
         assert_eq!(p.read(0x3B).map(|v| v & 0x7F), Some(0x7A));
+    }
+
+    #[test]
+    fn mode7_registers_use_the_shared_write_twice_latch() {
+        let mut p = Ppu::default();
+        p.write(0x1F, 0x34, ACTIVE);
+        p.write(0x1F, 0x12, ACTIVE);
+        assert_eq!(p.m7x, ((0x1234u16 << 3) as i16) >> 3); // bit 12 set: negative
+        p.write(0x20, 0xFF, ACTIVE);
+        p.write(0x20, 0x1F, ACTIVE); // 0x1FFF is -1 in 13 bits
+        assert_eq!(p.m7y, -1);
+        // BG1HOFS/BG1VOFS also set the mode 7 scroll (13 bits, signed), through the same latch.
+        p.write(0x0D, 0x10, ACTIVE);
+        p.write(0x0D, 0x01, ACTIVE);
+        assert_eq!(p.m7hofs, 0x0110);
+        assert_eq!(p.hofs[0], 0x0110 & 0x3FF);
+        p.write(0x0E, 0x00, ACTIVE);
+        p.write(0x0E, 0x10, ACTIVE); // 0x1000: bit 12 set, so negative
+        assert_eq!(p.m7vofs, -0x1000);
+        // The matrix.
+        p.write(0x1B, 0x00, ACTIVE);
+        p.write(0x1B, 0x01, ACTIVE);
+        p.write(0x1C, 0x80, ACTIVE);
+        p.write(0x1C, 0xFF, ACTIVE);
+        p.write(0x1D, 0x00, ACTIVE);
+        p.write(0x1D, 0x01, ACTIVE);
+        p.write(0x1E, 0x00, ACTIVE);
+        p.write(0x1E, 0x02, ACTIVE);
+        assert_eq!(p.m7, [0x0100, -0x0080, 0x0100, 0x0200]);
     }
 }

@@ -39,10 +39,20 @@ fn compare(rom: &Path) -> f64 {
     let Some(reference) = common::png::load(&rom.with_extension("png")) else {
         return 0.0;
     };
-    if (reference.width, reference.height) != (frame.width, frame.height) {
+    // Some screenshots of high-resolution pictures are 448 lines tall: the 224-line picture doubled.
+    let mut pixels = frame.pixels;
+    let mut height = frame.height;
+    if reference.height == height * 2 && reference.width == frame.width {
+        pixels = pixels
+            .chunks(frame.width)
+            .flat_map(|row| row.iter().chain(row.iter()).copied().collect::<Vec<_>>())
+            .collect();
+        height *= 2;
+    }
+    if (reference.width, reference.height) != (frame.width, height) {
         return 0.0;
     }
-    common::png::similarity(&frame.pixels, &reference.pixels, 4)
+    common::png::similarity(&pixels, &reference.pixels, 12)
 }
 
 #[test]
