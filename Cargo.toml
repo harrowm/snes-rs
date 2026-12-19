@@ -13,7 +13,7 @@ categories = ["emulators"]
 exclude = [".github", ".cargo", "badges", "games", "roms", "testdata", "scripts", "coverage-floors.txt", "plan.md", "CLAUDE.md", "rustfmt.toml"]
 
 [workspace]
-members = ["apu", "gsu"]
+members = ["apu", "gsu", "sa1"]
 
 [features]
 # The window is on by default; library users can opt out with `default-features = false`.
@@ -34,6 +34,7 @@ m65c816 = { version = "0.2.5", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 spc700-dsp = { path = "apu", version = "0.1.0", features = ["serde"] }
 superfx-gsu = { path = "gsu", version = "0.1.0", features = ["serde"] }
+sa1-chip = { path = "sa1", version = "0.1.0", features = ["serde"] }
 postcard = { version = "1", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]

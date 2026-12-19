@@ -58,7 +58,7 @@ fn it_has_a_super_fx_chip() {
     let Some(c) = console() else {
         return;
     };
-    assert!(c.snes.cart.gsu.is_some());
+    assert!(c.snes.cart.has_coprocessor());
 }
 
 #[test]
@@ -102,9 +102,23 @@ fn the_super_fx_is_busy_but_within_its_time_budget_in_the_training_run() {
         return;
     };
     run_to(&mut c, 0, 3600);
-    let before = c.snes.cart.gsu.as_ref().unwrap().cycles;
+    let before = c
+        .snes
+        .cart
+        .chip::<snes_rs::cart::superfx::SuperFx>()
+        .unwrap()
+        .gsu
+        .cycles;
     run_to(&mut c, 3600, 3900);
-    let per_frame = (c.snes.cart.gsu.as_ref().unwrap().cycles - before) / 300;
+    let per_frame = (c
+        .snes
+        .cart
+        .chip::<snes_rs::cart::superfx::SuperFx>()
+        .unwrap()
+        .gsu
+        .cycles
+        - before)
+        / 300;
     // Measured 80-100k of the ~178k available per frame at 10.7 MHz; a wide band catches a stuck or idle chip.
     assert!(
         (20_000..178_000).contains(&per_frame),

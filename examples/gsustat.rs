@@ -30,7 +30,12 @@ fn main() {
             .map_or(0, |t| t.1);
         c.run_frame();
         if f % 300 == 299 {
-            let g = c.snes.cart.gsu.as_ref().expect("a Super FX cartridge");
+            let g = &c
+                .snes
+                .cart
+                .chip::<snes_rs::cart::superfx::SuperFx>()
+                .expect("a Super FX cartridge")
+                .gsu;
             let used = g.cycles - last;
             last = g.cycles;
             // 21.477 MHz / 60.0988 Hz = 357,366 master clocks a frame; a GSU cycle is 2 (10.7 MHz) or 1.

@@ -38,3 +38,24 @@ Fixed from the ROM's findings: sprite range/time-over flags and the 34-sliver ru
 latch order, no `$2180` write from WRAM by DMA, SPC700 TEST register (timer halt, write protect, wait states), boot ROM
 zero-fill of `$01-$EF`, OUTX scale (top 8 bits of the 15-bit sample), KON holds the last value written.
 - V19: offset-per-tile (modes 2/4/6) follows the SNESdev wiki page only; no collected test ROM covers it. Star Fox uses it and renders correctly.
+
+### SA-1 (docs: fullsnes "SA-1" pages; no SA-1 test ROM is collected, Super Mario RPG is the oracle)
+
+- V20: the maths unit finishes instantly (hardware: 5 cycles, 6 for multiply-accumulate). Division rounds down
+  with a non-negative remainder (the remainder register is unsigned); a zero divisor gives 0 and 0; MA is zeroed
+  after a divide and MB after any operation. The overflow flag is cleared when `$2250` is written.
+- V21: the timer's compare values and the meaning of enabling both HEN and VEN are guesses (the page says the
+  meaning of `$2212-$2215` "is totally unknown"). The counter free-runs from the last `$2211` write and is not
+  kept in step with the console's beam. Linear mode runs both counters 0-511.
+- V22: the variable-length bit reader follows the page's pseudocode; where in a read the auto-increment happens
+  (low or high byte) and whether a fixed-mode write steps the position are unverified. No known game uses it
+  except Jumpin' Derby.
+- V23: normal DMA is instantaneous and raises the done flag at once (hardware: 1-2 cycles a byte, concurrent with
+  the SA-1, which may be held). **Character-conversion DMA (both types) is not implemented**; Kirby Super Star
+  and several Japanese titles use it. The bitmap register file and `$2231` are stored but unused.
+- V24: SA-1 bus timing is one cycle for I-RAM and ROM and two for BW-RAM, with no contention from the console
+  using the same memory. Real contention (the console's cartridge accesses slowing the SA-1) is not modelled.
+- V25: reset, wait and message bits follow the page. Whether the wait bit also holds the SA-1's timer or DMA is
+  unknown (the timer keeps running here). Writes to reset/NMI/IRQ vector registers take effect immediately.
+- V26: the SA-1's emulation-mode NMI/IRQ vectors (`$FFFA`, `$FFFE`) come from ROM, not from the vector registers;
+  only the native NMI/IRQ (`$FFEA`, `$FFEE`) and reset are replaced. The page says only "NMI/IRQ/Reset vectors".

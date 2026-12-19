@@ -1,0 +1,21 @@
+[package]
+name = "sa1-chip"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "The SA-1 coprocessor of the Super Nintendo in Rust: a second 65C816 (m65c816) with its own memory map, DMA, timer and maths"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/harrowm/snes-rs"
+keywords = ["snes", "sa-1", "65816", "emulator"]
+categories = ["emulators"]
+
+[features]
+default = []
+serde = ["dep:serde", "m65c816/serde"]
+
+[dependencies]
+m65c816 = "0.2.5"
+serde = { version = "1", features = ["derive"], optional = true }
+
+[dev-dependencies]
+as65c816 = { version = "0.9.7", default-features = false }

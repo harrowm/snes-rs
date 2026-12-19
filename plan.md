@@ -6,7 +6,7 @@ no coprocessor) and whose second job is to be a **showcase for the `m65c816` cra
 variant "for a SNES", a cycle-by-cycle `Bus` trait and a tiny SNES host in `tests/common/snes.rs`.
 This project is the real machine behind that host.
 
-Status: **M0-M9 done; M10 (SuperFX and stretch goals) in progress.** Decided by the owner: MIT OR Apache-2.0, clean room, our own sound crate, SuperFX after DKC. The milestone table below carries the per-milestone status.
+Status: **M0-M9 done; M10 (stretch goals) in progress: SuperFX, SA-1, offset-per-tile and AccuracySNES (298/304) done.** Decided by the owner: MIT OR Apache-2.0, clean room, our own sound crate, SuperFX after DKC. The milestone table below carries the per-milestone status.
 our own sound chip crate; `as65c816` is used wherever it can be (section 3a); `m65c816` and `as65c816` issues are
 raised on their GitHub repos as they turn up. Section 9 has what is still open.
 
@@ -189,7 +189,7 @@ Each ends with `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
 | **M7** | **Donkey Kong Country boots and plays**: title, demo, a level, music, save/load SRAM | Golden-frame hashes at fixed frame counts of a scripted input run (local, ROM-gated); audio hash/length sanity | **Status: done (DKC plays with sound)** |
 | **M8** | UI: egui window, cpal audio, input, save states, rewind-less pause/step, config | You can play it | **Status: done** |
 | **M9** | Debugger and polish: disassembly view, VRAM/tile/palette/OAM viewers, trace log, breakpoints, performance (target >= 5x real time in release on your Mac) | **Status: done (debugger library + windows; ~9.5x real time in release)** |
-| **M10** | Stretch: dot-accurate PPU, SuperFX (krom has 31 GSU ROMs), other mappers, PAL | **Status: SuperFX done** (all 31 instruction demos and all 27 plot demos match krom's screenshots; cycle counts approximate, V15). Dot-accurate PPU, other mappers, PAL not started | |
+| **M10** | Stretch: dot-accurate PPU, SuperFX (krom has 31 GSU ROMs), other mappers, PAL | **Status: SuperFX done** (all 31 instruction demos and all 27 plot demos match krom's screenshots; cycle counts approximate, V15). **SA-1 done** (`sa1-chip` crate; Super Mario RPG boots and plays; character-conversion DMA open, V23). Offset-per-tile done (V19). Dot-accurate PPU, other mappers, PAL not started | |
 
 ## 6. Testing strategy
 

@@ -50,3 +50,22 @@ building a per-line table, so BG3's own scroll, map size and 16x16 setting come 
 tile read. The leftmost column is never overridden; the vertical row is read as if 8 had been added to the
 scroll. Not yet checked against a test ROM: none of the collected ROMs exercises it, so the behaviour rests on
 the wiki text plus Star Fox's picture still looking right *(verify, V19)*.
+
+## D17. Expansion chips sit behind one trait; each chip is its own crate
+
+A cartridge holds at most one `Box<dyn Coprocessor>` (`src/cart/coprocessor.rs`). The bus gives it time
+(`run`), offers it every cartridge-side access (`read`/`write`) and the register area (`io_read`/`io_write`),
+and asks for its interrupt line. The mapper and the bus contain no chip names: `fit_chip` in the mapper is the
+one place that turns a header into a board. A chip's address decoding lives in the chip (the SA-1 has its own
+bank-switching unit, so the plain LoROM/HiROM mapper is not used on its boards); the Super FX decoding that
+used to be in the mapper moved to `src/cart/superfx.rs`.
+
+Time is kept by catching up: `run` is called with the master clocks that have passed before anything else the
+console does that the chip could see, so both CPUs are in step to one console bus cycle. The chip keeps a
+budget and runs whole instructions, paying any overdraft out of the next call.
+
+The SA-1 is the `sa1-chip` crate (`sa1/`): a second `m65c816::Cpu` with its own `Bus` implementation, plus the
+registers, DMA, timer, maths unit and bit reader. It runs at 10.74 MHz, two master clocks per cycle. Save states
+carry the chip as an opaque byte string (`Coprocessor::snapshot`), so the state format does not name chips.
+Rejected: an enum of chips in `Cartridge` (every new chip would edit the cartridge), and putting the SA-1 in the
+main crate (it would not be a reusable showcase of running `m65c816` twice).

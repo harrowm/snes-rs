@@ -43,6 +43,9 @@ pub struct Header {
     /// A Super FX (GSU) is on the cartridge (chipset byte `$13-$1A`). Its RAM size comes from the
     /// expansion-RAM byte at `$FFBD` when the extended header is present, else 32 KiB.
     pub gsu: bool,
+    /// An SA-1 is on the cartridge (chipset byte `$32-$35`, map mode `$23`); its header is at the
+    /// LoROM address whatever the ROM size.
+    pub sa1: bool,
     pub country: u8,
     pub version: u8,
     pub checksum: u16,
@@ -79,7 +82,9 @@ fn score(rom: &[u8], layout: Layout) -> Option<i32> {
         Layout::HiRom => 1,
         Layout::ExHiRom => 5,
     };
-    if map & 0x0F == wanted && map & 0xE0 == 0x20 {
+    // Map mode $23 is the SA-1, which keeps its header at the LoROM address.
+    let sa1_map = layout == Layout::LoRom && map == 0x23;
+    if (map & 0x0F == wanted || sa1_map) && map & 0xE0 == 0x20 {
         score += 3;
     }
     if le16(h, 0x3C) >= 0x8000 {
@@ -145,6 +150,7 @@ pub fn parse(image: &[u8]) -> Option<Header> {
             1024usize << sram_code.min(10)
         },
         gsu,
+        sa1: (0x32..=0x35).contains(&h[0x16]),
         country: h[0x19],
         version: h[0x1B],
         checksum: le16(h, 0x1E),
@@ -240,6 +246,20 @@ mod tests {
         let h = parse(&rom).unwrap();
         assert!(h.fast_rom);
         assert!(h.title.starts_with("A?B"), "{:?}", h.title);
+    }
+
+    #[test]
+    fn an_sa1_cartridge_is_recognised_even_in_a_4_mib_image() {
+        // Map mode $23 and chipset $34: the header stays at the LoROM address.
+        let mut rom = make(Layout::LoRom, 0x40_0000, "SA1", 3);
+        rom[0x7FC0 + 0x15] = 0x23;
+        rom[0x7FC0 + 0x16] = 0x34;
+        let h = parse(&rom).unwrap();
+        assert!(h.sa1 && !h.gsu);
+        assert_eq!(h.layout, Layout::LoRom);
+        assert_eq!(h.sram_size, 8 * 1024);
+        let plain = parse(&make(Layout::LoRom, 0x10_0000, "PLAIN", 0)).unwrap();
+        assert!(!plain.sa1);
     }
 
     #[test]

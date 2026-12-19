@@ -1,0 +1,6 @@
+name_entry 905b43d6cfa9f646
+name_entry_later 139fa3f2ee4efae0
+nintendo 6d6c934a2dc64d95
+overworld b36a7381b5b82626
+peach_intro c0467f5eed58bc09
+square a35d91653c65bc36

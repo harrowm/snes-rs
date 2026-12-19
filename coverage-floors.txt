@@ -13,3 +13,9 @@ src/machine/ppu/render.rs 96
 apu/src/smp.rs            98
 apu/src/dsp.rs            95
 apu/src/apu.rs            90
+src/cart/sa1.rs 94
+src/cart/superfx.rs 94
+sa1/src/chip.rs 88
+sa1/src/memory.rs 93
+sa1/src/math.rs 99
+sa1/src/timer.rs 98

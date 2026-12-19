@@ -3,7 +3,10 @@
 //! Banks `$7E-$7F` are the console's WRAM and never reach the cartridge; the machine decodes them
 //! first. Everything here returns `None` for "nothing on the cartridge drives the bus" (open bus).
 //! Address maps: SNESdev wiki memory-map pages *(verify, docs/verify.md V2)*.
+use super::coprocessor::{Claim, Coprocessor};
 use super::header::{self, Header, Layout};
+use super::sa1::Sa1Board;
+use super::superfx::SuperFx;
 
 /// Why a ROM image could not be loaded.
 #[derive(Debug, PartialEq, Eq)]
@@ -27,8 +30,19 @@ pub struct Cartridge {
     pub header: Header,
     rom: Vec<u8>,
     sram: Vec<u8>,
-    /// The Super FX, on cartridges that have one. Its RAM is `sram`.
-    pub gsu: Option<superfx_gsu::Gsu>,
+    /// The expansion chip on the board, if there is one. Its RAM is `sram`.
+    coprocessor: Option<Box<dyn Coprocessor>>,
+}
+
+/// The chip a header says the board carries. The one place that knows which chips exist.
+fn fit_chip(header: &Header) -> Option<Box<dyn Coprocessor>> {
+    if header.gsu {
+        Some(Box::new(SuperFx::new()))
+    } else if header.sa1 {
+        Some(Box::new(Sa1Board::new()))
+    } else {
+        None
+    }
 }
 
 impl Cartridge {
@@ -36,14 +50,12 @@ impl Cartridge {
         let header = header::parse(image).ok_or(CartError::NoHeader)?;
         let rom = image[header.copier_header..].to_vec();
         let sram = vec![0; header.sram_size];
-        let gsu = header
-            .gsu
-            .then(|| superfx_gsu::Gsu::new(superfx_gsu::Version::Gsu2));
+        let coprocessor = fit_chip(&header);
         Ok(Cartridge {
             header,
             rom,
             sram,
-            gsu,
+            coprocessor,
         })
     }
 
@@ -116,53 +128,69 @@ impl Cartridge {
         }
     }
 
-    /// Give the Super FX (if any) `clocks` master clocks to run in.
-    pub fn run_gsu(&mut self, clocks: u64) {
-        if let Some(g) = &mut self.gsu {
-            g.run(clocks, &self.rom, &mut self.sram);
+    /// Give the expansion chip (if any) `clocks` master clocks to run in.
+    pub fn run_coprocessor(&mut self, clocks: u64) {
+        if let Some(c) = &mut self.coprocessor {
+            c.run(clocks, &self.rom, &mut self.sram);
         }
     }
 
-    /// Is the Super FX's interrupt line asserted?
-    pub fn gsu_irq(&self) -> bool {
-        self.gsu.as_ref().is_some_and(|g| g.irq())
+    /// Is the expansion chip's interrupt line asserted?
+    pub fn coprocessor_irq(&self) -> bool {
+        self.coprocessor.as_ref().is_some_and(|c| c.irq())
     }
 
-    /// Where in the RAM the SNES CPU reaches it on a Super FX cartridge: `$70-$71` (and the
-    /// `$F0-$F1` mirror) in full, and the first 8 KiB at `$6000-$7FFF` of banks `$00-$3F`/`$80-$BF`.
-    fn gsu_ram_index(&self, addr: u32) -> Option<usize> {
-        let (bank, off) = ((addr >> 16) as usize, (addr & 0xFFFF) as usize);
-        let linear = match bank & 0x7F {
-            0x70 | 0x71 => (bank & 1) << 16 | off,
-            0x00..=0x3F if (0x6000..0x8000).contains(&off) => off - 0x6000,
-            _ => return None,
-        };
-        (!self.sram.is_empty()).then(|| linear % self.sram.len())
+    /// The expansion chip as type `T`, if the board carries that one.
+    pub fn chip<T: Coprocessor>(&self) -> Option<&T> {
+        self.coprocessor.as_ref()?.as_any().downcast_ref()
     }
 
-    /// Read from a Super FX cartridge: its RAM, and ROM in the LoROM map plus a HiROM mirror at
-    /// `$40-$5F`/`$C0-$DF`. While the chip owns a bus the SNES sees the vector pattern (ROM) or
-    /// nothing (RAM).
-    fn gsu_read(&self, addr: u32, g: &superfx_gsu::Gsu) -> Option<u8> {
-        if let Some(i) = self.gsu_ram_index(addr) {
-            return (!g.ram_blocked()).then(|| self.sram[i]);
+    /// The expansion chip as type `T`, mutably.
+    pub fn chip_mut<T: Coprocessor>(&mut self) -> Option<&mut T> {
+        self.coprocessor.as_mut()?.as_any_mut().downcast_mut()
+    }
+
+    /// Does the board carry an expansion chip?
+    pub fn has_coprocessor(&self) -> bool {
+        self.coprocessor.is_some()
+    }
+
+    /// The chip's state for a save state (empty when there is none).
+    pub fn coprocessor_state(&self) -> Vec<u8> {
+        self.coprocessor
+            .as_ref()
+            .map_or_else(Vec::new, |c| c.snapshot())
+    }
+
+    /// Put back a state from [`coprocessor_state`](Self::coprocessor_state).
+    pub fn restore_coprocessor(&mut self, state: &[u8]) -> bool {
+        self.coprocessor.as_mut().is_none_or(|c| c.restore(state))
+    }
+
+    /// A read of the register area the console does not use itself; `None` if the chip has no
+    /// register there.
+    pub fn io_read(&mut self, off: u16) -> Option<u8> {
+        self.coprocessor
+            .as_mut()?
+            .io_read(off, &self.rom, &mut self.sram)
+    }
+
+    /// A write of the register area; `true` if the chip took it.
+    pub fn io_write(&mut self, off: u16, value: u8) -> bool {
+        match &mut self.coprocessor {
+            Some(c) => c.io_write(off, value, &self.rom, &mut self.sram),
+            None => false,
         }
-        let (bank, off) = ((addr >> 16) as usize, (addr & 0xFFFF) as usize);
-        let rom_at = match bank & 0x7F {
-            0x00..=0x3F if off >= 0x8000 => (bank & 0x3F) * 0x8000 + (off & 0x7FFF),
-            0x40..=0x5F => (bank & 0x1F) * 0x1_0000 + off,
-            _ => return None,
-        };
-        if g.rom_blocked() {
-            return Some(superfx_gsu::Gsu::blocked_rom_byte(addr));
-        }
-        Some(self.rom_at(rom_at))
     }
 
     /// Read from the cartridge; `None` means open bus.
     pub fn read(&self, addr: u32) -> Option<u8> {
-        if let Some(g) = &self.gsu {
-            return self.gsu_read(addr, g);
+        if let Some(c) = &self.coprocessor {
+            match c.read(addr, &self.rom, &self.sram) {
+                Claim::No => {}
+                Claim::Open => return None,
+                Claim::Byte(b) => return Some(b),
+            }
         }
         if let Some(i) = self.sram_index(addr) {
             return Some(self.sram[i]);
@@ -172,15 +200,13 @@ impl Cartridge {
 
     /// Write to the cartridge (only SRAM is writable); `true` if something took the write.
     pub fn write(&mut self, addr: u32, value: u8) -> bool {
-        if let Some(g) = &self.gsu {
-            let blocked = g.ram_blocked();
-            return match self.gsu_ram_index(addr) {
-                Some(i) if !blocked => {
-                    self.sram[i] = value;
-                    true
-                }
-                _ => false,
-            };
+        if let Some(c) = &mut self.coprocessor {
+            if c.write(addr, value, &self.rom, &mut self.sram) {
+                return true;
+            }
+            if c.read(addr, &self.rom, &self.sram) != Claim::No {
+                return false; // the board decodes it and it is not writable
+            }
         }
         match self.sram_index(addr) {
             Some(i) => {
@@ -360,8 +386,8 @@ mod tests {
         let c = gsu_cart();
         assert!(c.header.gsu);
         assert_eq!(c.sram().len(), 32 * 1024);
-        assert!(c.gsu.is_some());
-        assert!(!c.gsu_irq());
+        assert!(c.chip::<SuperFx>().is_some());
+        assert!(!c.coprocessor_irq());
     }
 
     #[test]
@@ -400,7 +426,7 @@ mod tests {
         let mut c = gsu_cart();
         c.write(0x70_0000, 7);
         {
-            let g = c.gsu.as_mut().unwrap();
+            let g = &mut c.chip_mut::<SuperFx>().unwrap().gsu;
             g.write(0x303A, 0x18); // RON | RAN
             g.go = true;
         }
@@ -411,7 +437,7 @@ mod tests {
             Some(0x08),
             "ROM shows the vector pattern"
         );
-        c.gsu.as_mut().unwrap().go = false;
+        c.chip_mut::<SuperFx>().unwrap().gsu.go = false;
         assert_eq!(c.read(0x70_0000), Some(7));
     }
 
@@ -423,22 +449,26 @@ mod tests {
         rom[1] = 0x01;
         let mut c = Cartridge::from_image(&rom).unwrap();
         {
-            let g = c.gsu.as_mut().unwrap();
+            let g = &mut c.chip_mut::<SuperFx>().unwrap().gsu;
             g.write(0x303A, 0x18);
             g.write(0x301E, 0x00);
             g.write(0x301F, 0x80);
         }
-        c.run_gsu(100);
-        assert!(!c.gsu.as_ref().unwrap().go);
-        assert!(c.gsu_irq());
-        c.gsu.as_mut().unwrap().write(0x3037, 0x80); // mask it
-        assert!(!c.gsu_irq());
+        c.run_coprocessor(100);
+        assert!(!c.chip::<SuperFx>().unwrap().gsu.go);
+        assert!(c.coprocessor_irq());
+        c.io_write(0x3037, 0x80); // mask it
+        assert!(!c.coprocessor_irq());
     }
 
     #[test]
     fn an_ordinary_cartridge_has_no_chip() {
         let mut c = patterned(Layout::LoRom, 0x10000, 0);
-        assert!(c.gsu.is_none() && !c.gsu_irq());
-        c.run_gsu(1000); // does nothing
+        assert!(!c.has_coprocessor() && !c.coprocessor_irq());
+        c.run_coprocessor(1000); // does nothing
+        assert_eq!(c.io_read(0x3000), None);
+        assert!(!c.io_write(0x3000, 1));
+        assert!(c.coprocessor_state().is_empty());
+        assert!(c.restore_coprocessor(&[]));
     }
 }

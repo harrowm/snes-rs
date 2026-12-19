@@ -29,3 +29,8 @@ Donkey Kong Country boots, plays and makes sound at about 9x real time in a rele
 (krom, gilyon, op_timing), the SPC700 single-step suite (256 opcodes x 1000 cases), blargg's SPC timer and
 memory-timing ROMs and a set of krom PPU screenshots pass; see `plan.md` for the milestone list and
 `docs/verify.md` for what is still unconfirmed.
+
+Expansion chips: Star Fox runs on the Super FX (`superfx-gsu`), and Super Mario RPG boots and plays through
+its intro on the SA-1 (`sa1-chip`), a second `m65c816` instance with its own memory map. Both sit behind one
+`Coprocessor` trait, so the console never names a chip. SA-1 character-conversion DMA is not done yet.
+The AccuracySNES ROM passes 298 of its 304 scored tests.

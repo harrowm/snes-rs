@@ -3224,6 +3224,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sa1-chip"
+version = "0.1.0"
+dependencies = [
+ "as65c816",
+ "m65c816",
+ "serde",
+]
+
+[[package]]
 name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3481,6 +3490,7 @@ dependencies = [
  "postcard",
  "proptest",
  "rfd",
+ "sa1-chip",
  "serde",
  "spc700-dsp",
  "superfx-gsu",
