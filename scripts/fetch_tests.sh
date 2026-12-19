@@ -28,8 +28,12 @@ git -C games/tests/krom pull --ff-only
 curl -fsSL -o games/tests/gradient-test.sfc https://bin.smwcentral.net/u/1780/gradient-test.sfc || echo "NOTE: gradient-test not fetched"
 # blargg's 2010-03-14 mirror (his own site is gone). No docs; no licence stated.
 mkdir -p games/tests/blargg
-curl -fsSL -o games/tests/blargg/blargg_2010-03-14.zip https://snescentral.com/1/1/1/1115/blargg_2010-03-14.zip
-(cd games/tests/blargg && unzip -o -q blargg_2010-03-14.zip)
+# Optional: no test reads it (the SPC ROMs come from the higan collection below) and the host is unreliable.
+if curl -fsSL --connect-timeout 15 --max-time 120 -o games/tests/blargg/blargg_2010-03-14.zip https://snescentral.com/1/1/1/1115/blargg_2010-03-14.zip; then
+  (cd games/tests/blargg && unzip -o -q blargg_2010-03-14.zip)
+else
+  echo "NOTE: blargg 2010 pack not fetched (optional)"
+fi
 # higan's collection of community test ROMs (blargg's SPC ROMs, PeterLemon, jonasquinn, VitorVilela7, tukuyomi, ...).
 clone https://gitlab.com/higan/snes-test-roms.git games/tests/higan
 # RustySNES (Apache-2.0) ships a self-reporting hardware suite, AccuracySNES, and prebuilt undisbeliever ROMs. We take the ROMs only.
