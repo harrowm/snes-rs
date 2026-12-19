@@ -1,3 +1,9 @@
 # Minimum line coverage (%) per module, checked by scripts/check_coverage.sh (cargo-llvm-cov).
 src/cart/header.rs 99
 src/cart/mapper.rs 99
+src/machine/clock.rs 99
+src/machine/cpu_io.rs 98
+src/machine/ppu/memory.rs 98
+src/machine/ppu/mod.rs 99
+src/machine/bus.rs 94
+src/machine/mod.rs 99

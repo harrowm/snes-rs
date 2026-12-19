@@ -16,6 +16,8 @@ exclude = [".github", ".cargo", "badges", "games", "roms", "testdata", "scripts"
 members = ["apu"]
 
 [dependencies]
+m65c816 = { version = "0.2.5", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 as65c816 = { version = "0.9.7", default-features = false }

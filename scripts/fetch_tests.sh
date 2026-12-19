@@ -12,6 +12,13 @@ clone https://github.com/undisbeliever/snes-test-roms.git games/tests/undisbelie
 clone https://github.com/bbbradsmith/SNES_stuff.git games/tests/bbbradsmith
 clone https://github.com/SourMesen/SnesTests.git games/tests/sourmesen
 clone https://github.com/SingleStepTests/spc700.git testdata/spc700
+# Build gilyon's full 65816 test ROM (needs python3 and ca65/ld65: brew install cc65).
+if command -v ca65 >/dev/null && command -v ld65 >/dev/null; then
+  (cd games/tests/gilyon/cputest && python3 -I make_cpu_tests.py >/dev/null &&
+     ca65 main.asm -o cputest-full.o && ld65 -C lorom.cfg -o cputest-full.sfc cputest-full.o -Ln cputest-full.lbl)
+else
+  echo "NOTE: ca65 not found; the cputest ROM will be skipped"
+fi
 # PeterLemon/SNES is 240 MB: take only the test folders.
 if [ ! -d games/tests/krom/.git ]; then
   git clone --depth 1 --filter=blob:none --sparse https://github.com/PeterLemon/SNES.git games/tests/krom
@@ -23,4 +30,12 @@ curl -fsSL -o games/tests/gradient-test.sfc https://bin.smwcentral.net/u/1780/gr
 mkdir -p games/tests/blargg
 curl -fsSL -o games/tests/blargg/blargg_2010-03-14.zip https://snescentral.com/1/1/1/1115/blargg_2010-03-14.zip
 (cd games/tests/blargg && unzip -o -q blargg_2010-03-14.zip)
+# higan's collection of community test ROMs (blargg's SPC ROMs, PeterLemon, jonasquinn, VitorVilela7, tukuyomi, ...).
+clone https://gitlab.com/higan/snes-test-roms.git games/tests/higan
+# RustySNES (Apache-2.0) ships a self-reporting hardware suite, AccuracySNES, and prebuilt undisbeliever ROMs. We take the ROMs only.
+RS=https://raw.githubusercontent.com/doublegate/RustySNES/main/tests/roms
+mkdir -p games/tests/rustysnes/accuracysnes games/tests/rustysnes/undisbeliever
+for f in accuracysnes accuracysnes-hirom accuracysnes-exhirom accuracysnes-pal; do
+  curl -fsSL -o games/tests/rustysnes/accuracysnes/$f.sfc $RS/AccuracySNES/build/$f.sfc
+done
 echo "Done."
