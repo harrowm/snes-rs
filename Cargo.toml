@@ -10,7 +10,7 @@ readme = "README.md"
 keywords = ["snes", "emulator", "65816", "retro", "super-nintendo"]
 categories = ["emulators"]
 # Games and test ROMs are never published.
-exclude = [".github", ".cargo", "badges", "games", "roms", "testdata", "scripts", "coverage-floors.txt", "plan.md", "CLAUDE.md", "rustfmt.toml"]
+exclude = [".github", ".cargo", "badges", "games", "roms", "testdata", "scripts", "coverage-floors.txt", "plan.md", "CLAUDE.md", "rustfmt.toml", "**/.DS_Store"]
 
 [workspace]
 members = ["apu", "gsu", "sa1"]

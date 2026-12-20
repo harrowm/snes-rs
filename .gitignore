@@ -9,3 +9,4 @@
 # Scratch
 mutants.out*
 *.profraw
+.DS_Store

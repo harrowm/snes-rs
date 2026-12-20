@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.96"
 description = "The Super FX (GSU) graphics processor of the Super Nintendo in Rust: no_std, no dependencies"
 license = "MIT OR Apache-2.0"
+readme = "README.md"
 repository = "https://github.com/harrowm/snes-rs"
 keywords = ["snes", "superfx", "gsu", "emulator", "no_std"]
 categories = ["emulators", "no-std"]
