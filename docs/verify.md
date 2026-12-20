@@ -130,3 +130,14 @@ is driven by the pad), so it cannot match without input. The Interlace demos scr
 fields woven into one picture comb, which hardware does too; a screenshot from an emulator that draws both fields
 from one frame will not match. InterlaceFont (0.96), InterlaceMoogle (0.97), RedSpace9BitHDMA (0.98) and the
 PseudoHiRes HiColor demos (0.84) are static pictures that differ in detail; not yet understood.
+
+## V35. spc_dsp6 Envelope/attack->decay during gain: what is known
+
+The ROM runs seven probes on voice 0 (ADSR1 = 0 so GAIN is in charge), each: key on, GAIN direct $40, a short
+sequence of GAIN writes (a sample or a few apart), then GAIN = $40 and ADSR1 = $FE, and records whether the envelope
+then rises (still Attack), falls (Decay) or stays (Sustain). The letters it expects are `ADAADAD` (the only string whose
+CRC-32 is the ROM's). The probes: (1) `02 80`; (2) `02 BF(1 sample) 80`; (3) `01 BF(64)`; (4) `6F BF(7) DF(9) C0`;
+(5) `7E C0`; (6) `70 BF(15) DF(11) E0`; (7) `7F BF FF E0`.
+A model in which the Attack->Decay test (`env >= $7E0`) runs on *direct* GAIN writes only (not on increases from
+linear/bent GAIN) fits six of the seven; probe 2 (a single exponential decrease from $20 to $1F ends in Decay) is
+unexplained. We currently run the test in ADSR mode only, which gives `AAAAAAA`. Not changed. *(verify)*
