@@ -109,7 +109,10 @@ impl Snes {
     fn access(&self) -> Access {
         Access {
             vblank: self.in_vblank(),
-            hblank: self.in_hblank(),
+            // The picture is drawn from dot 22 (clock 88) to dot 274 (clock 1096). Outside that the
+            // renderer is not reading the palette, so writes land (docs/verify.md V27). This is not the
+            // `$4212` H-blank flag, which clears at dot 1.
+            hblank: self.beam.h < 88 || self.beam.h >= 1096,
         }
     }
 
@@ -439,5 +442,43 @@ impl m65c816::Bus for Snes {
 
     fn take_nmi_edge(&mut self) -> bool {
         std::mem::take(&mut self.nmi_edge)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cart::Layout;
+    use crate::cart::header::testrom::make;
+
+    fn snes() -> Snes {
+        Snes::new(Cartridge::from_image(&make(Layout::LoRom, 0x1_0000, "T", 0)).unwrap())
+    }
+
+    #[test]
+    fn palette_writes_are_open_wherever_the_renderer_is_not_drawing() {
+        let mut s = snes();
+        s.beam.v = 10;
+        for (h, open) in [
+            (0, true),
+            (87, true),
+            (88, false),
+            (500, false),
+            (1095, false),
+            (1096, true),
+            (1300, true),
+        ] {
+            s.beam.h = h;
+            assert_eq!(s.access().hblank, open, "at clock {h}");
+        }
+    }
+
+    #[test]
+    fn the_status_flag_hblank_still_clears_at_dot_1() {
+        let mut s = snes();
+        s.beam.h = 3;
+        assert!(s.in_hblank());
+        s.beam.h = 4;
+        assert!(!s.in_hblank());
     }
 }

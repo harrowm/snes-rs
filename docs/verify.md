@@ -59,3 +59,15 @@ zero-fill of `$01-$EF`, OUTX scale (top 8 bits of the 15-bit sample), KON holds 
   unknown (the timer keeps running here). Writes to reset/NMI/IRQ vector registers take effect immediately.
 - V26: the SA-1's emulation-mode NMI/IRQ vectors (`$FFFA`, `$FFFE`) come from ROM, not from the vector registers;
   only the native NMI/IRQ (`$FFEA`, `$FFEE`) and reset are replaced. The page says only "NMI/IRQ/Reset vectors".
+
+## V27: when palette writes land
+
+CGRAM writes are accepted whenever the renderer is not drawing: forced blank, V-blank, and the clocks outside
+the visible dots 22-273 (clock 88..1096). Before this they were refused for most of the line, because the
+window was the `$4212` H-blank flag (clock 4..1096 only counts as "not H-blank" there). krom's HiColor demos
+start a 32-byte DMA into `$2122` from an H-IRQ every line and only look right if those bytes land. Result:
+`HiColor64PerTileRow` 0.87 -> 0.995, `HiColor128PerTileRow` 0.55 -> 0.65, `...PseudoHiRes` 0.72 -> 0.84; AccuracySNES
+unchanged. The exact edges of the window (dot 22 / dot 274) are an assumption *(verify)*: no ROM here pins them.
+
+Still open in the 128-per-row demos: they change `$2101` (OBSEL) per line by HDMA, and our sprite tiles are
+fetched at render time, not one line ahead as on hardware. Not yet modelled.
