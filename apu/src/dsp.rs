@@ -329,7 +329,11 @@ impl Dsp {
                 ram[usize::from(a.wrapping_add(1))] = (v >> 8) as u8;
             }
         }
-        self.echo_len = u16::from(regs[0x7D] & 15) << 9;
+        // The length is read when the offset is 0, so a new EDL takes effect when the buffer wraps
+        // (blargg's `spc_dsp6` Echo/edl_changes; AccuracySNES E9.13 depends on where the offset is, V30).
+        if self.echo_idx == 0 {
+            self.echo_len = u16::from(regs[0x7D] & 15) << 9;
+        }
         self.echo_idx += 1;
         if self.echo_idx >= self.echo_len {
             self.echo_idx = 0;

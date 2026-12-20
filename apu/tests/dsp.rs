@@ -320,22 +320,27 @@ fn echo_buffer_is_written_only_when_enabled() {
 }
 
 #[test]
-fn a_shorter_echo_delay_takes_effect_at_once_not_at_the_next_wrap() {
-    // AccuracySNES E9.13 writes EDL = 0 and expects the four-byte buffer at ESA to be written within
-    // about a hundred samples, wherever the free-running echo offset of the earlier tests had got to.
+fn a_new_echo_delay_takes_effect_when_the_buffer_wraps() {
+    // blargg spc_dsp6 Echo/edl_changes: the length is read at offset 0, not every sample.
     let mut a = rig(FLAT);
     a.io.dsp_regs[0x4D] = 1;
     a.io.dsp_regs[0x6D] = 0x10;
-    a.io.dsp_regs[0x7D] = 15; // a 60 KiB buffer, so the offset climbs
+    a.io.dsp_regs[0x7D] = 1; // 512 samples
     a.io.dsp_regs[0x6C] = 0x00;
     key_on(&mut a, 1);
-    run(&mut a, 300);
-    a.io.dsp_regs[0x7D] = 0; // now only the first four bytes
+    run(&mut a, 100);
+    a.io.dsp_regs[0x7D] = 0; // not yet: the offset is part way through the 2 KiB buffer
     a.io.ram[0x1000..0x1004].fill(0xFF);
     run(&mut a, 20);
+    assert_eq!(
+        &a.io.ram[0x1000..0x1004],
+        &[0xFF; 4],
+        "ESA is not written again before the wrap"
+    );
+    run(&mut a, 450); // past the wrap
     assert!(
         a.io.ram[0x1000..0x1004].iter().any(|&b| b != 0xFF),
-        "the buffer at ESA is written again"
+        "then the four-byte buffer is"
     );
 }
 

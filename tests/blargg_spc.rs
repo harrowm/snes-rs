@@ -69,8 +69,41 @@ fn spc_smp_passes_with_a_real_boot_rom_and_otherwise_fails_only_at_the_rom_check
     }
 }
 
-/// The S-DSP checks (echo, envelope, key-on, noise ...). The echo tests all pass since the FIR output
-/// lost its bit 0 (V29); it now stops at `Envelope/attack->decay during gain` (V12).
+/// What the test ROM has printed so far: the text rows of its screen (the map at word `$0800`).
+fn screen_text(c: &Console) -> String {
+    (0..32)
+        .map(|row| {
+            c.snes.ppu.vram.words[0x800 + row * 32..][..32]
+                .iter()
+                .map(|&w| {
+                    if w & 0xFF == 0 {
+                        ' '
+                    } else {
+                        char::from(w as u8)
+                    }
+                })
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The echo tests of `spc_dsp6` all pass (the FIR output lost its bit 0, V29), and the ROM gets as far as the
+/// envelope tests, where it stops (V12). The ratchet: it must not stop in an earlier group.
+#[test]
+fn spc_dsp6_gets_through_the_echo_tests() {
+    let Some((c, _)) = run("spc_dsp6.sfc", 4000) else {
+        return;
+    };
+    let text = screen_text(&c);
+    assert!(text.contains("Echo/edl_changes"), "{text}");
+    assert!(
+        text.contains("Envelope"),
+        "stopped before the envelope tests:\n{text}"
+    );
+}
+
+/// The S-DSP checks (echo, envelope, key-on, noise ...); it stops at `Envelope/attack->decay during gain` (V12).
 #[test]
 #[ignore = "spc_dsp6 fails at Envelope/attack->decay during gain; run with --ignored to see"]
 fn spc_dsp6_passes() {

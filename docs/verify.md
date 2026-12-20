@@ -25,7 +25,7 @@ caches are still unverified, and need a hardware capture to settle.
 
 ### AccuracySNES results (2026-12-19)
 
-`tests/accuracysnes.rs` runs the self-reporting AccuracySNES ROM: 301 of 304 Scored tests pass (277 before this
+`tests/accuracysnes.rs` runs the self-reporting AccuracySNES ROM: 300 of 304 Scored tests pass (277 before this
 work). Still failing, tracked in `tests/data/accuracysnes_failing.txt` (the list may only shrink):
 - **E4.01**: checks the real boot ROM's bytes. Ours is our own clean-room code, so this fails by design.
 - **A5.S17 (V17)**: WDM timing. m65c816 models WDM as an opcode fetch plus an internal cycle (the SingleStep data).
@@ -33,7 +33,7 @@ work). Still failing, tracked in `tests/data/accuracysnes_failing.txt` (the list
   raised as harrowm/m65c816#3. It cannot go in alone, see V32.
 - **C3.12**: a CGRAM write during active display reaches the colour being drawn; passes with the WDM change (V32), and
   until then breaks D1.02, so it is held back. C1.08 and C7.10 (OAM during the picture) now pass.
-- **E9.13 (V18)**: fixed by reading EDL every sample (V30); it had depended on where the echo offset was.
+- **E9.13 (V18, V30)**: depends on the phase of the free-running echo offset, which needs the real boot timing.
 Fixed from the ROM's findings: sprite range/time-over flags and the 34-sliver rule, `$213E` open-bus bit, VRAM read
 latch order, no `$2180` write from WRAM by DMA, SPC700 TEST register (timer halt, write protect, wait states), boot ROM
 zero-fill of `$01-$EF`, OUTX scale (top 8 bits of the 15-bit sample), KON holds the last value written.
@@ -89,12 +89,13 @@ our emulator reported. Clearing bit 0 of the filter sum first fits all 14, inclu
 rule is applied to the FIR output wherever it is used, which also feeds the EVOL output mix; the ROM only checks the
 feedback path, so the output path is an assumption *(verify)*. The vectors are in `apu/tests/dsp.rs`.
 
-## V30. The echo length is read every sample
+## V30. The echo length is latched when the offset wraps
 
-We re-read EDL on every sample, so a shorter delay takes effect at once; the first model latched it only when the
-offset wrapped to 0. AccuracySNES E9.13 needs the immediate form (it writes EDL = 0 and expects a write at ESA within
-~100 samples); blargg's echo-delay tests pass either way. *(verify: the hardware may latch and that test rely on
-something else.)*
+Reading EDL every sample made AccuracySNES E9.13 pass but broke blargg's `spc_dsp6` Echo/edl_changes (a new EDL
+waits for the buffer to wrap), so the latch stays. E9.13 writes EDL = 0 and expects writes at ESA within ~190 samples,
+which only holds when the free-running echo offset happens to be near a wrap, so it depends on the exact timing of
+everything before it from power-on (our boot ROM is not Nintendo's, so we cannot reproduce that phase). Not fixable
+without the real boot timing. `tests/blargg_spc.rs` now checks that `spc_dsp6` gets past the echo group.
 
 ## V31. OAM while the picture is drawn
 
