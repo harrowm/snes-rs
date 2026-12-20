@@ -59,8 +59,17 @@ pub struct Beam {
 
 impl Beam {
     /// The dot (H counter value) the beam is in.
+    ///
+    /// A dot is four master clocks except dots 323 and 327, which take six: the 1364 clocks of a line make
+    /// 340 dots (0-339), and a latch never reads 340 (fullsnes' latch histogram; AccuracySNES B2.01) *(verify, V34)*.
     pub fn dot(&self) -> u64 {
-        self.h / 4
+        match self.h {
+            0..1292 => self.h / 4,
+            1292..1298 => 323,
+            1298..1310 => 324 + (self.h - 1298) / 4,
+            1310..1316 => 327,
+            _ => 328 + (self.h - 1316) / 4,
+        }
     }
 
     /// Move on by `clocks` (at most one line), returning how many line boundaries were crossed (0 or 1).
@@ -148,5 +157,21 @@ mod tests {
         assert_eq!(b.dot(), 1);
         b.advance(1);
         assert_eq!(b.dot(), 2);
+    }
+
+    #[test]
+    fn dots_323_and_327_are_six_clocks_long_and_the_line_ends_at_339() {
+        let mut b = Beam::default();
+        let mut seen = vec![0u32; 341];
+        for _ in 0..LINE_CLOCKS {
+            seen[b.dot() as usize] += 1;
+            b.advance(1);
+        }
+        assert_eq!(seen[323], 6);
+        assert_eq!(seen[327], 6);
+        assert_eq!(seen[339], 4);
+        assert_eq!(seen[340], 0, "no dot 340");
+        assert_eq!(seen.iter().sum::<u32>(), 1364);
+        assert!(seen[..323].iter().all(|&n| n == 4));
     }
 }

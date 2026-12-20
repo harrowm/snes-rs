@@ -28,13 +28,11 @@ caches are still unverified, and need a hardware capture to settle.
 `tests/accuracysnes.rs` runs the self-reporting AccuracySNES ROM: 301 of 304 Scored tests pass (277 before this
 work). Still failing, tracked in `tests/data/accuracysnes_failing.txt` (the list may only shrink):
 - **E4.01**: checks the real boot ROM's bytes. Ours is our own clean-room code, so this fails by design.
-- **C3.12**: a CGRAM write during active display reaches the colour being drawn. Implemented and reverted: it passes
-  C3.12 but D1.02 then fails (see V31 and V32). C1.08 and C7.10 (OAM during the picture) now pass.
 - **A5.S17 (V17)**: WDM timing. m65c816 models WDM as an opcode fetch plus an internal cycle (the SingleStep data).
   With the signature byte read as an operand instead (tried in a scratch copy) the test passes, so hardware reads it:
-  raised as harrowm/m65c816#3. *Caution (V32):* that change moves D1.02 (DMA 8 clocks/byte), which then needs the DMA
-  start aligned to an eight-clock grid (`wait = (8 - total % 8) % 8` before the 8-clock overhead); with both, the three
-  pass. Neither can go in until the crate offers the operand-fetch form.
+  raised as harrowm/m65c816#3. It cannot go in alone, see V32.
+- **C3.12**: a CGRAM write during active display reaches the colour being drawn; passes with the WDM change (V32), and
+  until then breaks D1.02, so it is held back. C1.08 and C7.10 (OAM during the picture) now pass.
 - **E9.13 (V18)**: fixed by reading EDL every sample (V30); it had depended on where the echo offset was.
 Fixed from the ROM's findings: sprite range/time-over flags and the 34-sliver rule, `$213E` open-bus bit, VRAM read
 latch order, no `$2180` write from WRAM by DMA, SPC700 TEST register (timer halt, write protect, wait states), boot ROM
@@ -109,12 +107,20 @@ The same idea for CGRAM (a `$2122` write while drawing reaching the colour being
 reverted: it makes D1.02 (DMA 8 clocks/byte) fail, because that test is sensitive to colour 0 being overwritten
 by the earlier C3.12 write, and it passes on hardware, so the model of *which* colour is drawn must differ.
 
-## V32. DMA start alignment
+## V32. What it takes to pass A5.S17, C3.12 and D1.02 together
 
-SNESdev wiki: DMA starts on an eight-master-clock grid. Modelled in a scratch copy as a wait to the next multiple of
-eight clocks before the eight-clock overhead. With the current CPU timing it makes D1.02 fail; with WDM reading its
-signature byte (m65c816#3) it makes D1.02 pass, so both go together. Not in the tree yet. *(verify)*
+Tried in a scratch copy (all other AccuracySNES results unchanged, so only E4.01 fails):
+1. `WDM` reads its signature byte (harrowm/m65c816#3),
+2. a `$2122` write while the picture is drawn lands on colour 0 (the colour being drawn),
+3. the long dots of V34.
+D1.02 (a 64 KiB DMA measured through the H counter) is sensitive to the CPU's phase, so with (2) and without (1) it
+fails, which is why (2) is not in the tree yet. An eight-clock start alignment for DMA was also tried; it is not needed
+once (1)-(3) are in. *(verify)*
 
+## V34. Dots 323 and 327 are six clocks long
+
+A line is 1364 clocks in 340 dots (0-339): every dot is four clocks except 323 and 327. Before, `dot()` was `h / 4`,
+which reaches 340 and made AccuracySNES B2.01 pass only by sampling luck. The op-timing golden moved by one dot.
 ## V33. The remaining krom screenshots below 0.99
 
 Scanning every frame from 5 to 400 for the best match: StarWars is a perfect match at frame 262 (the crawl; the test
