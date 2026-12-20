@@ -16,13 +16,33 @@ use snes_rs::machine::joypad::button;
 use std::collections::BTreeSet;
 
 const DIR: &str = "games/tests/rustysnes/accuracysnes/";
-const EXPECTED: &str = "tests/data/accuracysnes_failing.txt";
+/// With our own boot ROM; with a real one in `roms/spc700.rom` the list is `EXPECTED_REAL_IPL`.
+const EXPECTED_OWN_IPL: &str = "tests/data/accuracysnes_failing.txt";
+const EXPECTED_REAL_IPL: &str = "tests/data/accuracysnes_failing_real_ipl.txt";
+
+fn expected_path() -> &'static str {
+    if real_boot_rom().is_some() {
+        EXPECTED_REAL_IPL
+    } else {
+        EXPECTED_OWN_IPL
+    }
+}
+
+fn real_boot_rom() -> Option<[u8; 64]> {
+    std::fs::read(common::root("roms/spc700.rom"))
+        .ok()
+        .and_then(|b| <[u8; 64]>::try_from(b).ok())
+}
 
 /// Run the ROM; return `(id, name, status byte)` for every Scored test.
 fn run(rom: &str) -> Option<Vec<(String, String, u8)>> {
     let image = common::data(&format!("{DIR}{rom}"))?;
     let catalog = String::from_utf8(common::data(&format!("{DIR}SOURCE_CATALOG.tsv"))?).unwrap();
     let mut c = Console::new(Cartridge::from_image(&image).unwrap());
+    // With a real boot ROM in `roms/spc700.rom` (not committed) E4.01 and the boot timing are real.
+    if let Some(rom) = real_boot_rom() {
+        c.snes.set_apu_boot_rom(rom);
+    }
     for f in 0..3000 {
         c.snes.joypads.pads[0] = if (300..308).contains(&f) {
             button::START
@@ -68,10 +88,10 @@ fn the_failing_set_only_shrinks() {
     };
     if std::env::var_os("UPDATE_EXPECTED").is_some() {
         let text: String = got.iter().map(|l| format!("{l}\n")).collect();
-        std::fs::write(common::root(EXPECTED), text).unwrap();
+        std::fs::write(common::root(expected_path()), text).unwrap();
         return;
     }
-    let want: BTreeSet<String> = std::fs::read_to_string(common::root(EXPECTED))
+    let want: BTreeSet<String> = std::fs::read_to_string(common::root(expected_path()))
         .unwrap_or_default()
         .lines()
         .map(String::from)
@@ -88,7 +108,8 @@ fn the_failing_set_only_shrinks() {
     assert!(regressed.is_empty(), "newly failing: {regressed:#?}");
     assert!(
         fixed.is_empty(),
-        "now passing, shorten {EXPECTED} with UPDATE_EXPECTED=1: {fixed:#?}"
+        "now passing, shorten {} with UPDATE_EXPECTED=1: {fixed:#?}",
+        expected_path()
     );
 }
 

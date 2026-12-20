@@ -27,13 +27,15 @@ caches are still unverified, and need a hardware capture to settle.
 
 `tests/accuracysnes.rs` runs the self-reporting AccuracySNES ROM: 300 of 304 Scored tests pass (277 before this
 work). Still failing, tracked in `tests/data/accuracysnes_failing.txt` (the list may only shrink):
-- **E4.01**: checks the real boot ROM's bytes. Ours is our own clean-room code, so this fails by design.
+- **E4.01**: checks the real boot ROM's bytes. Ours is our own clean-room code, so this fails by design; with a real
+  dump in `roms/spc700.rom` (git-ignored, never committed) it passes, and so does E9.13 (real boot timing). The
+  ratchet has a second list for that case, `tests/data/accuracysnes_failing_real_ipl.txt`: 302 of 304 pass.
 - **A5.S17 (V17)**: WDM timing. m65c816 models WDM as an opcode fetch plus an internal cycle (the SingleStep data).
   With the signature byte read as an operand instead (tried in a scratch copy) the test passes, so hardware reads it:
   raised as harrowm/m65c816#3. It cannot go in alone, see V32.
 - **C3.12**: a CGRAM write during active display reaches the colour being drawn; passes with the WDM change (V32), and
   until then breaks D1.02, so it is held back. C1.08 and C7.10 (OAM during the picture) now pass.
-- **E9.13 (V18, V30)**: depends on the phase of the free-running echo offset, which needs the real boot timing.
+- **E9.13 (V18, V30)**: depends on the phase of the free-running echo offset, which needs the real boot timing; it passes with the real boot ROM.
 Fixed from the ROM's findings: sprite range/time-over flags and the 34-sliver rule, `$213E` open-bus bit, VRAM read
 latch order, no `$2180` write from WRAM by DMA, SPC700 TEST register (timer halt, write protect, wait states), boot ROM
 zero-fill of `$01-$EF`, OUTX scale (top 8 bits of the 15-bit sample), KON holds the last value written.
