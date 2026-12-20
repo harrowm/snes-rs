@@ -19,7 +19,7 @@ cargo run --release -- path/to/game.sfc     # window, sound, keyboard
 ```
 
 Arrows = D-pad, Z/X = B/A, A/S = Y/X, Q/W = L/R, Enter = Start, Backspace = Select; F5/F7 save/load a state
-(slots 1-8), P pauses, F11 is full screen, F1 lists every key. `--hud` starts with the frame-rate overlay on; `--uncapped` (or Run > Uncapped speed) runs flat out without sound and the overlay then shows the multiple of real time. Rebind the pad under Input > Controller keys. Battery RAM is kept beside the ROM as `game.srm`. The **Debug**
+(slots 1-8), P pauses, F11 is full screen, F1 lists every key. `--hud` starts with the frame-rate overlay on. Speed is a log slider under Run (with 1x and Max buttons), or `--speed N` / `--uncapped` on the command line; sound plays at 1x only, and the status line and HUD show the speed asked for and the speed reached. Rebind the pad under Input > Controller keys. Battery RAM is kept beside the ROM as `game.srm`. The **Debug**
 menu has a frame-rate HUD and opens, each in its own window, the CPU (disassembly, step, breakpoints, trace), SPC700, memory, VRAM tile, palette and sprite
 windows; a `game.sym` beside the ROM supplies labels. `cargo build --no-default-features` builds just the library.
 

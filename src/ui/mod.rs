@@ -1,10 +1,47 @@
 //! Front-end helpers that need no window: keyboard mapping, resampling the sound chip's 32 kHz
-//! output to the host's rate, where saves live, and frame conversion. The window itself is in
+//! output to the host's rate, where saves live, frame conversion, and how many frames the chosen speed
+//! owes. The window itself is in
 //! `src/bin/snes-rs.rs`. Nothing here models hardware.
 
 use crate::machine::joypad::button;
 use crate::machine::ppu::Frame;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// NTSC frame time: 21.477272 MHz / (1364 x 262) = 60.0988 Hz.
+pub const FRAME: Duration = Duration::from_nanos(16_639_265);
+/// The slowest and fastest the speed control goes (a multiple of real time).
+pub const MIN_SPEED: f32 = 0.1;
+pub const MAX_SPEED: f32 = 100.0;
+/// If the window stalls, catch up by at most this much real time.
+pub const MAX_CATCH_UP: Duration = Duration::from_millis(100);
+
+/// The speed to run at for a slider value: kept in range, and snapped to exactly 1 when it is within 2%
+/// of it, so a slider that is hard to land on can still give real time (and sound).
+pub fn effective_speed(slider: f32) -> f32 {
+    let s = if slider.is_nan() { 1.0 } else { slider };
+    let s = s.clamp(MIN_SPEED, MAX_SPEED);
+    if (s - 1.0).abs() < 0.02 { 1.0 } else { s }
+}
+
+/// Sound is played only at real time; at any other speed it would be the wrong pitch.
+pub fn sound_is_audible(speed: f32) -> bool {
+    effective_speed(speed) == 1.0
+}
+
+/// Emulated time owed after `elapsed` real time at `speed`: a long stall is only made up for by
+/// [`MAX_CATCH_UP`] of real time.
+pub fn owed(elapsed: Duration, speed: f32) -> Duration {
+    elapsed.min(MAX_CATCH_UP).mul_f32(effective_speed(speed))
+}
+
+/// The multiple of real time that `frames` frames in `seconds` seconds amount to.
+pub fn achieved_speed(frames: u32, seconds: f64) -> f64 {
+    if seconds <= 0.0 {
+        return 0.0;
+    }
+    f64::from(frames) * FRAME.as_secs_f64() / seconds
+}
 
 /// The sound chip's output rate.
 pub const SAMPLE_RATE: u32 = 32_000;
@@ -304,5 +341,39 @@ mod tests {
             pixels: vec![0xFF112233, 0xFFAABBCC],
         };
         assert_eq!(rgba(&f), vec![0x11, 0x22, 0x33, 255, 0xAA, 0xBB, 0xCC, 255]);
+    }
+
+    #[test]
+    fn the_speed_is_kept_in_range_and_snaps_to_real_time() {
+        assert_eq!(effective_speed(1.0), 1.0);
+        assert_eq!(effective_speed(1.015), 1.0);
+        assert_eq!(effective_speed(0.985), 1.0);
+        assert_eq!(effective_speed(1.03), 1.03);
+        assert_eq!(effective_speed(0.0), MIN_SPEED);
+        assert_eq!(effective_speed(1e9), MAX_SPEED);
+        assert_eq!(effective_speed(f32::NAN), 1.0);
+    }
+
+    #[test]
+    fn sound_is_for_real_time_only() {
+        assert!(sound_is_audible(1.0) && sound_is_audible(1.01));
+        assert!(!sound_is_audible(0.5) && !sound_is_audible(2.0));
+    }
+
+    #[test]
+    fn owed_time_scales_with_speed_and_a_stall_is_capped() {
+        let ms = Duration::from_millis;
+        assert_eq!(owed(ms(16), 1.0), ms(16));
+        assert_eq!(owed(ms(16), 2.0), ms(32));
+        assert_eq!(owed(ms(16), 0.5), ms(8));
+        assert_eq!(owed(ms(5000), 1.0), MAX_CATCH_UP);
+        assert_eq!(owed(ms(5000), 10.0), MAX_CATCH_UP * 10);
+    }
+
+    #[test]
+    fn achieved_speed_is_frames_over_time_against_real_time() {
+        assert!((achieved_speed(60, 60.0 * FRAME.as_secs_f64()) - 1.0).abs() < 1e-9);
+        assert!((achieved_speed(600, 1.0) - 600.0 * FRAME.as_secs_f64()).abs() < 1e-9);
+        assert_eq!(achieved_speed(10, 0.0), 0.0);
     }
 }

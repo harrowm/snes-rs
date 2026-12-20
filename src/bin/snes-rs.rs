@@ -19,13 +19,12 @@ const USAGE: &str = "Usage: snes-rs [OPTIONS] [ROM.sfc]
   Battery RAM is kept beside the ROM as ROM.srm, save states as ROM.ss1 .. ROM.ss8.
 
   --hud           start with the frame-rate overlay on (also Debug > HUD)
-  --uncapped      run as fast as the machine can, without sound, and show the real frame rate
-                  (also Run > Uncapped speed); with --hud the overlay shows the multiple of real time
+  --speed N       run at N times real time (0.1 to 100; sound only at 1); also Run > speed
+  --uncapped      run as fast as the machine can (the top speed, 100x, which it will not reach)
   -h, --help      show this help
   -V, --version   show the version";
 
-/// NTSC frame time: 21.477272 MHz / (1364 x 262) = 60.0988 Hz.
-const FRAME: Duration = Duration::from_nanos(16_639_265);
+use ui::FRAME;
 
 struct Game {
     console: Console,
@@ -52,8 +51,10 @@ struct App {
     help_open: bool,
     about_open: bool,
     hud: bool,
-    /// Run flat out instead of at real time (no sound); for measuring speed.
-    uncapped: bool,
+    /// The speed asked for, as a multiple of real time (the Run menu slider).
+    speed: f32,
+    /// The speed achieved, measured over the last half second.
+    achieved: f64,
     fps: f64,
     fps_frames: u32,
     fps_since: Instant,
@@ -121,7 +122,7 @@ fn open_audio(queue: Arc<Mutex<Vec<f32>>>) -> Option<(cpal::Stream, u32)> {
 }
 
 impl App {
-    fn new(rom: Option<PathBuf>, hud: bool, uncapped: bool) -> Self {
+    fn new(rom: Option<PathBuf>, hud: bool, speed: f32) -> Self {
         let audio = Arc::new(Mutex::new(Vec::new()));
         let (stream, resampler) = match open_audio(audio.clone()) {
             Some((s, rate)) => (Some(s), Some(ui::Resampler::new(rate))),
@@ -146,7 +147,8 @@ impl App {
             help_open: false,
             about_open: false,
             hud,
-            uncapped,
+            speed,
+            achieved: 0.0,
             fps: 0.0,
             fps_frames: 0,
             fps_since: Instant::now(),
@@ -252,7 +254,7 @@ impl App {
     /// Run the frames real time calls for and hand the sound to the audio device.
     fn run(&mut self, ctx: &egui::Context) {
         let now = Instant::now();
-        self.debt += (now - self.last).min(Duration::from_millis(100));
+        let elapsed = now - self.last;
         self.last = now;
         let held = self.held_buttons(ctx);
         let Some(g) = &mut self.game else { return };
@@ -260,14 +262,11 @@ impl App {
             self.debt = Duration::ZERO;
             return;
         }
-        // With sound, keep 50-200 ms queued and let the device set the pace.
+        let speed = ui::effective_speed(self.speed);
         let mut frames = 0;
         let queued = self.audio.lock().unwrap().len() / 2;
-        if self.uncapped {
-            // As many frames as fit in a slice of the display's refresh, leaving time to draw.
-            frames = u32::MAX;
-            self.debt = Duration::ZERO;
-        } else if self._stream.is_some() {
+        if ui::sound_is_audible(speed) && self._stream.is_some() {
+            // Real time with sound: keep 50-200 ms queued and let the device set the pace.
             if queued < 2400 {
                 frames = 2;
             } else if queued < 9600 {
@@ -275,7 +274,9 @@ impl App {
             }
             self.debt = Duration::ZERO;
         } else {
-            while self.debt >= FRAME && frames < 3 {
+            // Any other speed (or no sound device): the clock sets the pace.
+            self.debt += ui::owed(elapsed, speed);
+            while self.debt >= FRAME {
                 self.debt -= FRAME;
                 frames += 1;
             }
@@ -283,7 +284,9 @@ impl App {
         let slice = Instant::now();
         let mut done = 0u32;
         while done < frames {
-            if self.uncapped && done > 0 && slice.elapsed() > Duration::from_millis(12) {
+            // Flat out, stop in time to draw; what is still owed is dropped, not made up later.
+            if speed > 1.0 && done > 0 && slice.elapsed() > Duration::from_millis(12) {
+                self.debt = Duration::ZERO;
                 break;
             }
             done += 1;
@@ -306,7 +309,7 @@ impl App {
                 }
             }
             let samples = std::mem::take(&mut g.console.snes.apu.io.samples);
-            if self.uncapped {
+            if !ui::sound_is_audible(speed) {
                 // No sound at this speed: drop it, and what was queued, so it does not play late.
                 self.audio.lock().unwrap().clear();
             } else if let Some(r) = &mut self.resampler {
@@ -317,6 +320,7 @@ impl App {
         let span = self.fps_since.elapsed();
         if span >= Duration::from_millis(500) {
             self.fps = f64::from(self.fps_frames) / span.as_secs_f64();
+            self.achieved = ui::achieved_speed(self.fps_frames, span.as_secs_f64());
             self.fps_frames = 0;
             self.fps_since = Instant::now();
         }
@@ -825,7 +829,19 @@ impl eframe::App for App {
                 });
                 ui.menu_button("Run", |ui| {
                     ui.checkbox(&mut self.paused, "Pause (P)");
-                    ui.checkbox(&mut self.uncapped, "Uncapped speed (no sound)");
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::Slider::new(&mut self.speed, ui::MIN_SPEED..=ui::MAX_SPEED)
+                                .logarithmic(true)
+                                .text("speed"),
+                        );
+                        if ui.button("1x").clicked() {
+                            self.speed = 1.0;
+                        }
+                        if ui.button("Max").clicked() {
+                            self.speed = ui::MAX_SPEED;
+                        }
+                    });
                     if ui.button("Reset").clicked() {
                         if let Some(g) = &mut self.game {
                             g.console = {
@@ -851,6 +867,7 @@ impl eframe::App for App {
                 });
                 ui.menu_button("View", |ui| {
                     ui.checkbox(&mut self.integer_scaling, "Whole-number scaling");
+                    ui.checkbox(&mut self.hud, "HUD (frame rate)");
                     if ui.button("Full screen (F11)").clicked() {
                         self.fullscreen = !self.fullscreen;
                         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
@@ -879,10 +896,12 @@ impl eframe::App for App {
                     }
                 });
                 ui.label(format!(
-                    "{}{}   slot {}",
+                    "{}{}   slot {}   {:.1}x (actual {:.1}x)",
                     self.status,
                     if self.paused { "   [paused]" } else { "" },
-                    self.slot
+                    self.slot,
+                    ui::effective_speed(self.speed),
+                    self.achieved
                 ));
             });
         });
@@ -904,14 +923,19 @@ impl eframe::App for App {
                 }
                 let hud = self.hud.then(|| {
                     let paused = if self.paused { "  [paused]" } else { "" };
-                    let rate = self.fps / 60.0988;
-                    if self.uncapped {
+                    if ui::effective_speed(self.speed) == 1.0 {
                         format!(
-                            "{:5.0} fps  {rate:.1}x real time  [uncapped]{paused}",
-                            self.fps
+                            "{:5.1} fps  {:3.0}%{paused}",
+                            self.fps,
+                            self.achieved * 100.0
                         )
                     } else {
-                        format!("{:5.1} fps  {:3.0}%{paused}", self.fps, rate * 100.0)
+                        format!(
+                            "{:5.1} fps  {:.1}x (asked {:.1}x){paused}",
+                            self.fps,
+                            self.achieved,
+                            ui::effective_speed(self.speed)
+                        )
                     }
                 });
                 let response = ui
@@ -945,11 +969,19 @@ impl eframe::App for App {
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut rom = None;
-    let (mut hud, mut uncapped) = (false, false);
-    for a in &args {
+    let (mut hud, mut speed) = (false, 1.0f32);
+    let mut args = args.iter();
+    while let Some(a) = args.next() {
         match a.as_str() {
             "--hud" => hud = true,
-            "--uncapped" => uncapped = true,
+            "--uncapped" => speed = ui::MAX_SPEED,
+            "--speed" => {
+                let Some(v) = args.next().and_then(|v| v.parse::<f32>().ok()) else {
+                    eprintln!("snes-rs: --speed needs a number, such as --speed 2.5\n\n{USAGE}");
+                    std::process::exit(2);
+                };
+                speed = v;
+            }
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return Ok(());
@@ -971,6 +1003,6 @@ fn main() -> eframe::Result<()> {
             viewport: egui::ViewportBuilder::default().with_inner_size([768.0, 700.0]),
             ..Default::default()
         },
-        Box::new(move |_| Ok(Box::new(App::new(rom, hud, uncapped)))),
+        Box::new(move |_| Ok(Box::new(App::new(rom, hud, speed)))),
     )
 }
