@@ -8,7 +8,7 @@
 - V6: memory map. V7: controller shift register returns 1 after 16 bits. V8: DMA transfer patterns and costs.
 - V9: layer priority lists, sprite range/time evaluation (32 sprites, 34 slivers), colour-math half rule, window logic, BG row = scanline + scroll.
 - V10: SPC700 register map and timer behaviour (`$F0-$FF`); checked by blargg `spc_timer` and `spc_mem_access_times` (both pass).
-- V12: S-DSP voice ordering within a sample, key-on 5-sample delay, decay-to-sustain boundary rule, echo details. `spc_dsp6` still fails at `Echo/echo calc`.
+- V12: S-DSP voice ordering within a sample, key-on 5-sample delay, decay-to-sustain boundary rule, echo details. `spc_dsp6`: all its Echo tests pass (V29); it now fails at `Envelope/attack->decay during gain` (code 02), which is open.
 - V13: KON/KOFF are polled every other sample (per fullsnes); not yet confirmed by a test.
 - V14: mode 7 EXTBG priority order (guessed: BG2.1, BG1, OBJ1, OBJ0, BG2.0 behind the top sprites); hi-res scroll units; colour math
   in hi-res output; mosaic block alignment in hi-res modes. Mode 7 transform matches krom Perspective and Mode7HDMA pixel for pixel.
@@ -77,3 +77,14 @@ only the low 7 bits left the repeat flag on and read the following bytes as data
 rely on it; with the fix all ten HiColor64/128 demos match their screenshots exactly (they were 0.55 and
 0.87). Evidence is the screenshots, not a hardware document *(verify)*. (The earlier idea that sprite tiles
 are fetched a line ahead of OBSEL was tested and made no difference here.)
+
+## V29: the FIR output has no bit 0
+
+blargg's `spc_dsp6` "echo calc" test loads FIR coefficients, nine echo-buffer words and EFB, lets the DSP run
+over them with echo writes on, and compares the words. The ROM carries no source, so I read its vector table out
+of the SPC700 RAM it uploads (`examples/apudump` plus `as65c816 disasm --arch spc700`) and modelled the 14
+vectors. The plain algorithm (history = word >> 1, taps summed with 16-bit wrap and a clamp on the last,
+feedback = sum x EFB >> 7, written with bit 0 cleared) fails exactly vectors `$0A`, `$0B` and `$0F`, which is what
+our emulator reported. Clearing bit 0 of the filter sum first fits all 14, including the random-coefficient one. The
+rule is applied to the FIR output wherever it is used, which also feeds the EVOL output mix; the ROM only checks the
+feedback path, so the output path is an assumption *(verify)*. The vectors are in `apu/tests/dsp.rs`.

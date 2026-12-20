@@ -314,7 +314,9 @@ impl Dsp {
                     clamp16(sum + t)
                 };
             }
-            fir_out[ch] = sum;
+            // The filter's output has no bit 0: blargg's `spc_dsp6` echo-calc vectors need it, for
+            // example a sum of 1 with EFB = -128 writes 0, not -2 *(verify, V29)*.
+            fir_out[ch] = sum & !1;
         }
         self.fir_pos = self.fir_pos.wrapping_add(1);
         let efb = i32::from(regs[0x0D] as i8);

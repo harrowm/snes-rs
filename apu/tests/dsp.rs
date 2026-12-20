@@ -339,6 +339,86 @@ fn echo_with_feedback_repeats_the_signal_after_the_delay() {
     assert!(out[600..].iter().any(|&s| s.0 != 0));
 }
 
+/// Vectors from blargg's `spc_dsp6` "echo calc" test: FIR coefficients (taps 0-7), the nine left-channel
+/// words in the echo buffer to start with, EFB, and the nine words expected after the DSP has been
+/// through them once with echo writes on and no voices playing.
+#[allow(clippy::type_complexity)]
+const ECHO_CALC: [([i8; 8], [i16; 9], i8, [i16; 9]); 8] = [
+    (
+        [8; 8],
+        [4096, 0, 0, 0, 0, 0, 0, 0, 0],
+        8,
+        [16, 16, 16, 16, 16, 16, 16, 16, 0],
+    ),
+    (
+        [1, 2, 3, 4, 5, 6, 7, 8],
+        [16384, 0, 0, 0, 0, 0, 0, 0, 0],
+        64,
+        [512, 448, 384, 320, 256, 192, 128, 64, 0],
+    ),
+    (
+        [0, 0, 0, 0, 0, 0, 0, -128],
+        [16384, 0, 0, 0, 0, 0, 0, 0, 0],
+        64,
+        [-8192, 0, 0, 0, 0, 0, 0, 0, 0],
+    ),
+    (
+        [0, 0, 0, 0, 0, 0, 0, 65],
+        [449, 0, 0, 0, 0, 0, 0, 0, 0],
+        64,
+        [112, 0, 0, 0, 0, 0, 0, 0, 0],
+    ),
+    // A filter sum of 1 feeds back as 0, not -1 (so not -2 once bit 0 is cleared).
+    (
+        [0, 0, 0, 0, 0, 0, 0, 64],
+        [2, 0, 0, 0, 0, 0, 0, 0, 0],
+        -128,
+        [0; 9],
+    ),
+    (
+        [0, 0, 0, 0, 0, 0, 64, 64],
+        [2, 2, 0, 0, 0, 0, 0, 0, 0],
+        -128,
+        [0, -2, 0, 0, 0, 0, 0, 0, 0],
+    ),
+    (
+        [0, 0, 0, 0, 0, 0, -128, -128],
+        [28672, 28672, 0, 0, 0, 0, 0, 0, 0],
+        8,
+        [-1792, -2048, -1792, 0, 0, 0, 0, 0, 0],
+    ),
+    (
+        [30, -58, -8, 34, -34, -63, -2, 18],
+        [-15799, 28788, -27523, -7351, -22197, 17441, -6579, 17441, 0],
+        -128,
+        [
+            2222, -4294, -3454, 10578, 1306, -22360, -9724, 17116, -12112,
+        ],
+    ),
+];
+
+#[test]
+fn the_echo_calculation_matches_blarggs_vectors() {
+    for (n, (fir, init, efb, expected)) in ECHO_CALC.iter().enumerate() {
+        let mut a = Apu::new();
+        for (k, c) in fir.iter().enumerate() {
+            a.io.dsp_regs[0x0F + k * 0x10] = *c as u8;
+        }
+        a.io.dsp_regs[0x0D] = *efb as u8;
+        a.io.dsp_regs[0x6D] = 0xE0; // ESA
+        a.io.dsp_regs[0x7D] = 1; // EDL
+        a.io.dsp_regs[0x6C] = 0x00; // echo writes on
+        for (i, w) in init.iter().enumerate() {
+            a.io.ram[0xE000 + i * 4..0xE000 + i * 4 + 2].copy_from_slice(&w.to_le_bytes());
+        }
+        run(&mut a, 9);
+        let got: Vec<i16> = (0..9)
+            .map(|i| i16::from_le_bytes([a.io.ram[0xE000 + i * 4], a.io.ram[0xE001 + i * 4]]))
+            .collect();
+        assert_eq!(&got, expected, "vector {n}");
+    }
+}
+
 #[test]
 fn pitch_modulation_changes_the_pitch_of_the_next_voice() {
     let mut a = rig([0xC3, 0x77, 0x77, 0x77, 0x77, 0x99, 0x99, 0x99, 0x99]);

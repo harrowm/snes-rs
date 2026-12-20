@@ -69,9 +69,10 @@ fn spc_smp_passes_with_a_real_boot_rom_and_otherwise_fails_only_at_the_rom_check
     }
 }
 
-/// Known failing: the echo-arithmetic check in `Echo/echo calc` (milestone M6 polish).
+/// The S-DSP checks (echo, envelope, key-on, noise ...). The echo tests all pass since the FIR output
+/// lost its bit 0 (V29); it now stops at `Envelope/attack->decay during gain` (V12).
 #[test]
-#[ignore = "spc_dsp6 echo calc not yet matched; run with --ignored to see"]
+#[ignore = "spc_dsp6 fails at Envelope/attack->decay during gain; run with --ignored to see"]
 fn spc_dsp6_passes() {
     let Some((_, px)) = run("spc_dsp6.sfc", 4000) else {
         return;
