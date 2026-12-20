@@ -142,3 +142,17 @@ CRC-32 is the ROM's). The probes: (1) `02 80`; (2) `02 BF(1 sample) 80`; (3) `01
 A model in which the Attack->Decay test (`env >= $7E0`) runs on *direct* GAIN writes only (not on increases from
 linear/bent GAIN) fits six of the seven; probe 2 (a single exponential decrease from $20 to $1F ends in Decay) is
 unexplained. We currently run the test in ADSR mode only, which gives `AAAAAAA`. Not changed. *(verify)*
+
+**More on V35 (measured with `examples/dsp6letters`).** The example runs the ROM and prints the running CRC of its probe letters
+(`$DC-$DF`; the ROM stores the byte-swapped, inverted CRC-32 of the letter string, so `ADAADAD` is `46 86 5D BD`); a brute-force over
+`A/D/S` strings decodes it. Findings, all from experiments that were reverted:
+- A letter is not the envelope mode but the *output*: the ROM captures the voice through the echo buffer and compares the first word with
+  the next ten (`S` all equal, `A` rises, `D` falls). Our voice outputs 0 at pitch 0 right after key-on (the interpolation window starts three
+  samples later than hardware's), so every probe reads `S`: we produce `SSSSSS`. With a throwaway change that makes the window start at the
+  block's first sample, the probes become readable.
+- With that change, running the Attack->Decay test (`env >= $7E0`) on direct GAIN writes only gives `AAAADA...`: probes 1, 3, 4, 5 and 6 are
+  right, probe 2 (`02 BF(1) 80`, expected `D`) is wrong, probe 7 is untested. Running it after every GAIN step breaks probe 6 (the linear
+  increase to `$7F7` must stay Attack). The ADSR2 value during the probes is 0.
+- The SNESdev wiki page on envelopes does not say when the states change, nor whether they change in GAIN mode. No rule found so far
+  explains probe 2 together with probe 3 (`01 BF(64)` stays `A`). The test stays `#[ignore]`d. *(verify)*
+
