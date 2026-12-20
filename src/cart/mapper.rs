@@ -471,4 +471,61 @@ mod tests {
         assert!(c.coprocessor_state().is_empty());
         assert!(c.restore_coprocessor(&[]));
     }
+
+    /// A LoROM image whose header says SA-1 (map mode `$23`, chipset `$34`).
+    fn sa1_cart() -> Cartridge {
+        let mut rom = make(Layout::LoRom, 0x10_0000, "SA1 TEST", 3);
+        rom[0x7FC0 + 0x15] = 0x23;
+        rom[0x7FC0 + 0x16] = 0x34;
+        Cartridge::from_image(&rom).unwrap()
+    }
+
+    #[test]
+    fn the_chip_accessors_agree_on_what_is_fitted() {
+        let mut plain = patterned(Layout::LoRom, 0x10_0000, 3);
+        assert!(!plain.has_coprocessor());
+        assert!(plain.chip::<SuperFx>().is_none() && plain.chip_mut::<SuperFx>().is_none());
+        assert!(plain.coprocessor_state().is_empty());
+        assert!(plain.restore_coprocessor(&[]), "nothing to restore is fine");
+        assert_eq!(plain.io_read(0x3000), None);
+        assert!(!plain.io_write(0x3000, 1));
+        plain.run_coprocessor(1000);
+        assert!(!plain.coprocessor_irq());
+
+        let mut gsu = gsu_cart();
+        assert!(gsu.has_coprocessor());
+        assert!(
+            gsu.chip::<Sa1Board>().is_none(),
+            "the wrong type is refused"
+        );
+        assert!(gsu.chip_mut::<Sa1Board>().is_none());
+        assert!(gsu.chip_mut::<SuperFx>().is_some());
+
+        let mut sa1 = sa1_cart();
+        assert!(sa1.has_coprocessor() && sa1.header.sa1);
+        assert!(sa1.chip::<Sa1Board>().is_some() && sa1.chip::<SuperFx>().is_none());
+        assert!(sa1.chip_mut::<Sa1Board>().is_some());
+    }
+
+    #[test]
+    fn a_chip_state_round_trips_through_the_cartridge_and_junk_is_refused() {
+        for mut c in [gsu_cart(), sa1_cart()] {
+            c.run_coprocessor(2000);
+            let state = c.coprocessor_state();
+            assert!(!state.is_empty());
+            assert!(c.restore_coprocessor(&state));
+            assert!(!c.restore_coprocessor(&[0xFF; 3]));
+        }
+    }
+
+    #[test]
+    fn the_register_area_reaches_the_chip() {
+        let mut gsu = gsu_cart();
+        // SFR is a register of the Super FX; a write to CFGR/SCMR also lands.
+        assert!(gsu.io_read(0x3030).is_some());
+        assert!(gsu.io_write(0x3039, 0));
+        let mut sa1 = sa1_cart();
+        assert!(sa1.io_read(0x2300).is_some(), "SFR/CFR side of the SA-1");
+        assert!(sa1.io_write(0x2200, 0x20));
+    }
 }

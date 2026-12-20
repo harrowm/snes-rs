@@ -213,6 +213,22 @@ fn hdma_a_non_repeat_group_transfers_only_on_its_first_line() {
 }
 
 #[test]
+fn hdma_a_header_of_80_is_128_lines_that_transfer_once() {
+    // Repeat flag with a count of 0: the byte counts down as a whole to $7F, which is not repeat, so
+    // the one data byte is sent once, the next header is read 128 lines later (krom's HiColor demos).
+    let table = ".db $80,$31, $01,$32, $00";
+    let code = format!(
+        "{}{} lda #1\n sta $420C\nspin: bra spin",
+        wram_port(0x500),
+        channel0(0, 0x80, 0)
+    );
+    let mut c = Console::new(Cartridge::from_image(&rom(&code, table)).unwrap());
+    c.run_frame();
+    c.run_frame();
+    assert_eq!(&c.snes.wram[0x500..0x503], &[0x31, 0x32, 0]);
+}
+
+#[test]
 fn hdma_indirect_mode_follows_the_pointer() {
     // Indirect: header count then a 2-byte pointer to the data, which lives in bank 0.
     let table = ".db $82\n .dw payload\n .db $00\npayload: .db $5A,$5B";

@@ -69,5 +69,11 @@ start a 32-byte DMA into `$2122` from an H-IRQ every line and only look right if
 `HiColor64PerTileRow` 0.87 -> 0.995, `HiColor128PerTileRow` 0.55 -> 0.65, `...PseudoHiRes` 0.72 -> 0.84; AccuracySNES
 unchanged. The exact edges of the window (dot 22 / dot 274) are an assumption *(verify)*: no ROM here pins them.
 
-Still open in the 128-per-row demos: they change `$2101` (OBSEL) per line by HDMA, and our sprite tiles are
-fetched at render time, not one line ahead as on hardware. Not yet modelled.
+## V28: the HDMA line counter is the whole byte
+
+`NTRLn` counts down as a whole byte, repeat flag included. A header of `$80` (repeat, count 0) therefore
+becomes `$7F` after its first line: one transfer, then 127 lines that do not repeat, so "128 lines". Counting
+only the low 7 bits left the repeat flag on and read the following bytes as data. krom's HiColor128 demos
+rely on it; with the fix all ten HiColor64/128 demos match their screenshots exactly (they were 0.55 and
+0.87). Evidence is the screenshots, not a hardware document *(verify)*. (The earlier idea that sprite tiles
+are fetched a line ahead of OBSEL was tested and made no difference here.)

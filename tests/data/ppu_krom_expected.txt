@@ -7,11 +7,11 @@ BGMAP/8x8/8BPP/TileFlip/8x8BGMapTileFlip 0.995
 Blend/HiColor/HiColor3840/HiColor3840 0.995
 Blend/HiColor/HiColor575Myst/HiColor575Myst 0.995
 GreenSpace/GreenSpace 0.995
-HDMA/HiColor128PerTileRow/HiColor128PerTileRow 0.672
-HDMA/HiColor128PerTileRow/TEST/DQ128PerTileRow 0.650
-HDMA/HiColor128PerTileRow/TEST/RGB_24bits_palette_color_test_chart128PerTileRow 0.672
-HDMA/HiColor128PerTileRow/TEST/lenna128PerTileRow 0.645
-HDMA/HiColor128PerTileRow/TEST/mandrill128PerTileRow 0.596
+HDMA/HiColor128PerTileRow/HiColor128PerTileRow 0.995
+HDMA/HiColor128PerTileRow/TEST/DQ128PerTileRow 0.995
+HDMA/HiColor128PerTileRow/TEST/RGB_24bits_palette_color_test_chart128PerTileRow 0.995
+HDMA/HiColor128PerTileRow/TEST/lenna128PerTileRow 0.995
+HDMA/HiColor128PerTileRow/TEST/mandrill128PerTileRow 0.995
 HDMA/HiColor64PerTileRow/HiColor64PerTileRow 0.995
 HDMA/HiColor64PerTileRow/TEST/DQ64PerTileRow 0.995
 HDMA/HiColor64PerTileRow/TEST/RGB_24bits_palette_color_test_chart64PerTileRow 0.995

@@ -254,7 +254,10 @@ impl Snes {
             if c.do_transfer {
                 cost += self.hdma_transfer(&mut c);
             }
-            c.ntrl = (c.ntrl & 0x80) | (c.ntrl & 0x7F).wrapping_sub(1) & 0x7F;
+            // The whole byte counts down, so a header of `$80` (repeat, count 0) becomes `$7F`: it
+            // transfers once and then runs for 127 more lines without repeating (krom's HiColor
+            // demos use it as "128 lines") *(verify, V28)*.
+            c.ntrl = c.ntrl.wrapping_sub(1);
             c.do_transfer = c.ntrl & 0x80 != 0;
             if c.ntrl & 0x7F == 0 {
                 cost += self.hdma_load_header(&mut c);
