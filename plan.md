@@ -90,7 +90,7 @@ Crates I looked at and rejected, with reasons, go into `docs/decisions.md`.
 
 ## 3a. as65c816 as the toolchain (second showcase)
 
-`~/as65c816` (0.9.7, https://github.com/harrowm/as65c816) assembles 65816, **SPC700** and **Super FX**, builds
+`~/as65c816` (0.10.0, https://github.com/harrowm/as65c816) assembles 65816, **SPC700** and **Super FX**, builds
 SNES ROMs (`--format snes --map lorom|hiro`, header + checksum, bsnes symbol file), has `spcblock`, a disassembler
 (`disasm --arch 65816|spc700|superfx`), cycle counts, and `.test`/`.expect` unit tests on a built-in CPU model.
 We use it for:
@@ -106,7 +106,15 @@ We use it for:
 
 Issue policy (owner-approved): when something in `as65c816` or `m65c816` looks wrong or could be better, raise a
 GitHub issue on that repo with a minimal reproduction, and link it from `docs/decisions.md`. Never fix them here.
-Raised so far: https://github.com/harrowm/as65c816/issues/36 (README says the disassembler is 65816-only; `disasm --arch spc700` works).
+Raised so far, all closed by as65c816 0.10.0: #36 (README said the disassembler was 65816-only), #42 (`SnesRom` could not
+set the chipset, RAM size or map byte), #43 (`.a8` before a label was dropped at the label).
+
+What 0.10 changed here: `SnesRom { chipset, ram_kib, map_byte, expansion_ram }` builds the SA-1 and Super FX test
+cartridges with correct headers, so `tests/sa1_board.rs` no longer pokes header bytes and `tests/superfx_board.rs`
+(a Super FX program assembled in the same file as the console program, run on the whole console, no ROM needed) is
+possible; `.a8`/`.i8` before a label replaced the `sep #$30` in the SA-1 interrupt handler; the new width diagnostic
+(E0040) caught a real mistake in the first Super FX test. `disasm --entry/--symbols/--map` is the way to read the
+SPC700 programs inside blargg's ROMs (`examples/apudump` writes the sound CPU's RAM).
 
 ## 3b. What has been fetched already (all git-ignored)
 

@@ -22,13 +22,9 @@ const VECTORS: &str = "
 .dw irq
 ";
 
-/// A LoROM image from `source`, its header changed to say SA-1 with 8 KiB of BW-RAM.
+/// A LoROM image from `source` whose header says SA-1 with 8 KiB of BW-RAM.
 fn sa1_rom(source: &str) -> Vec<u8> {
-    let mut rom = asm::lorom(source);
-    rom[0x7FC0 + 0x15] = 0x23; // map mode: SA-1
-    rom[0x7FC0 + 0x16] = 0x34; // chipset: SA-1 with RAM
-    rom[0x7FC0 + 0x18] = 0x03; // 8 KiB
-    rom
+    asm::sa1_lorom(source, 8)
 }
 
 fn run(source: &str) -> Console {

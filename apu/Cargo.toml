@@ -2,7 +2,7 @@
 name = "spc700-dsp"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.96"
 description = "A Super Nintendo sound system in Rust: the Sony SPC700 CPU and the S-DSP, no_std, no dependencies"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/harrowm/snes-rs"
@@ -19,4 +19,4 @@ serde = { version = "1", default-features = false, features = ["derive", "alloc"
 
 [dev-dependencies]
 serde_json = "1"
-as65c816 = { version = "0.9.7", default-features = false }
+as65c816 = { version = "0.10.0", default-features = false }

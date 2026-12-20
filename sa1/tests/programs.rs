@@ -227,7 +227,7 @@ fn the_timer_interrupts_at_the_compared_dot() {
          cli\n\
          l: bra l\n\
          .org $8100\n\
-         irq: sep #$30\nlda #$40\nsta $220B\ninc $0000\nrti",
+         .a8\n.i8\nirq: lda #$40\nsta $220B\ninc $0000\nrti",
     );
     r.write(0x2207, 0x00);
     r.write(0x2208, 0x81);

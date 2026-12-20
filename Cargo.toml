@@ -26,7 +26,7 @@ path = "src/bin/snes-rs.rs"
 required-features = ["gui"]
 
 [dependencies]
-as65c816 = { version = "0.9.7", default-features = false }
+as65c816 = { version = "0.10.0", default-features = false }
 eframe = { version = "0.38", optional = true }
 cpal = { version = "0.18", optional = true }
 rfd = { version = "0.18", optional = true }

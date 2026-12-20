@@ -105,7 +105,7 @@ impl Io {
         let (cpu, timer) = ACCESS_CLOCKS[usize::from(sel & 3)];
         for _ in 0..cpu {
             self.clock += 1;
-            if self.clock % u64::from(CLOCKS_PER_SAMPLE) == 0 {
+            if self.clock.is_multiple_of(u64::from(CLOCKS_PER_SAMPLE)) {
                 let s = self.dsp.sample(&mut self.dsp_regs, &mut self.ram);
                 self.samples.push(s);
             }

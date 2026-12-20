@@ -275,9 +275,9 @@ checksum = "175571dd1d178ced59193a6fc02dde1b972eb0bc56c892cde9beeceac5bf0f6b"
 
 [[package]]
 name = "as65c816"
-version = "0.9.7"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a3a1ce9179f6b1d7b98746157b5c3bc9d9c77e6c422072b208154e5920f574d4"
+checksum = "b359a04fe6b8c6f3db8a1c750e543a91f79efe67013839539dc744d4294275af"
 dependencies = [
  "annotate-snippets",
  "logos",
@@ -2596,7 +2596,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

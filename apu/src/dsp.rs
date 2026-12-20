@@ -134,7 +134,7 @@ impl Dsp {
     /// Does the rate `rate` (0-31) fire on this sample?
     fn rate_hits(&self, rate: u8) -> bool {
         let r = usize::from(rate & 31);
-        r != 0 && (self.counter + RATE_OFFSET[r]) % RATE_PERIOD[r] == 0
+        r != 0 && (self.counter + RATE_OFFSET[r]).is_multiple_of(RATE_PERIOD[r])
     }
 
     /// Decode the BRR block at `v.addr` into `v.cur`, keeping the last three samples of the old one.
