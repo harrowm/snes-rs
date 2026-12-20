@@ -189,7 +189,7 @@ Each ends with `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
 | **M7** | **Donkey Kong Country boots and plays**: title, demo, a level, music, save/load SRAM | Golden-frame hashes at fixed frame counts of a scripted input run (local, ROM-gated); audio hash/length sanity | **Status: done (DKC plays with sound)** |
 | **M8** | UI: egui window, cpal audio, input, save states, rewind-less pause/step, config | You can play it | **Status: done** |
 | **M9** | Debugger and polish: disassembly view, VRAM/tile/palette/OAM viewers, trace log, breakpoints, performance (target >= 5x real time in release on your Mac) | **Status: done (debugger library + windows; ~9.5x real time in release)** |
-| **M10** | Stretch: dot-accurate PPU, SuperFX (krom has 31 GSU ROMs), other mappers, PAL | **Status: SuperFX done** (all 31 instruction demos and all 27 plot demos match krom's screenshots; cycle counts approximate, V15). **SA-1 done** (`sa1-chip` crate; Super Mario RPG boots and plays; character-conversion DMA open, V23). Offset-per-tile done (V19). Dot-accurate PPU, other mappers, PAL not started | |
+| **M10** | Stretch: dot-accurate PPU, SuperFX (krom has 31 GSU ROMs), other mappers, PAL | **Status: SuperFX done** (all 31 instruction demos and all 27 plot demos match krom's screenshots; Star Fox plays; cycle counts approximate, V15). **SA-1 done** (`sa1-chip` crate; Super Mario RPG plays; character-conversion DMA open, V23). Both behind one `Coprocessor` trait (D17). Offset-per-tile done (V19). Mid-line palette writes and the HDMA line counter fixed (V27, V28): all ten HiColor64/128 demos exact, so a dot-accurate PPU is not needed yet. Other mappers, PAL not started | |
 
 ## 6. Testing strategy
 
