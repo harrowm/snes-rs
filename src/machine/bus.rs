@@ -113,6 +113,7 @@ impl Snes {
             // renderer is not reading the palette, so writes land (docs/verify.md V27). This is not the
             // `$4212` H-blank flag, which clears at dot 1.
             hblank: self.beam.h < 88 || self.beam.h >= 1096,
+            dot: (self.beam.h.saturating_sub(88) >> 2).min(255) as u16,
         }
     }
 
@@ -302,7 +303,7 @@ impl Snes {
             }
             return self.open_bus;
         }
-        self.ppu.read(reg).unwrap_or(self.open_bus)
+        self.ppu.read_at(reg, self.access()).unwrap_or(self.open_bus)
     }
 
     fn latch_counters(&mut self) {

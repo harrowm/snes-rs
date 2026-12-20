@@ -320,6 +320,26 @@ fn echo_buffer_is_written_only_when_enabled() {
 }
 
 #[test]
+fn a_shorter_echo_delay_takes_effect_at_once_not_at_the_next_wrap() {
+    // AccuracySNES E9.13 writes EDL = 0 and expects the four-byte buffer at ESA to be written within
+    // about a hundred samples, wherever the free-running echo offset of the earlier tests had got to.
+    let mut a = rig(FLAT);
+    a.io.dsp_regs[0x4D] = 1;
+    a.io.dsp_regs[0x6D] = 0x10;
+    a.io.dsp_regs[0x7D] = 15; // a 60 KiB buffer, so the offset climbs
+    a.io.dsp_regs[0x6C] = 0x00;
+    key_on(&mut a, 1);
+    run(&mut a, 300);
+    a.io.dsp_regs[0x7D] = 0; // now only the first four bytes
+    a.io.ram[0x1000..0x1004].fill(0xFF);
+    run(&mut a, 20);
+    assert!(
+        a.io.ram[0x1000..0x1004].iter().any(|&b| b != 0xFF),
+        "the buffer at ESA is written again"
+    );
+}
+
+#[test]
 fn echo_with_feedback_repeats_the_signal_after_the_delay() {
     let mut a = rig(FLAT);
     a.io.dsp_regs[0x4D] = 1;

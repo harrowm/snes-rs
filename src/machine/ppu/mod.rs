@@ -98,6 +98,17 @@ impl Default for Ppu {
 pub struct Access {
     pub vblank: bool,
     pub hblank: bool,
+    /// The dot being drawn, 0-255 (meaningful while the picture is being drawn).
+    pub dot: u16,
+}
+
+impl Access {
+    /// Not drawing: reads and writes behave as in vertical blank.
+    pub const IDLE: Access = Access {
+        vblank: true,
+        hblank: false,
+        dot: 0,
+    };
 }
 
 /// A finished picture: `width` x `height` pixels of `0xFFRRGGBB`.
@@ -159,6 +170,17 @@ impl Ppu {
         self.forced_blank() || a.vblank || a.hblank
     }
 
+    /// Is the picture being drawn right now (so the renderer, not the CPU, owns the OAM and palette
+    /// addresses)? *(verify, V31)*
+    fn drawing(&self, a: Access) -> bool {
+        !self.forced_blank() && !a.vblank && !a.hblank
+    }
+
+    /// The sprite the evaluator is looking at: two dots per sprite across the line.
+    fn evaluated_sprite(a: Access) -> usize {
+        usize::from(a.dot >> 1).min(127)
+    }
+
     /// Latch the counters (a read of `$2137` with `$4201` bit 7 set, or the external latch).
     pub fn latch_counters(&mut self, dot: u16, line: u16) {
         self.latched_h = dot;
@@ -180,8 +202,13 @@ impl Ppu {
             0x02 => self.oam.set_addr_low(v),
             0x03 => self.oam.set_addr_high(v),
             0x04 => {
-                let ok = self.vram_open(a);
-                self.oam.write(v, ok);
+                if self.drawing(a) {
+                    // The evaluator drives the address: the byte lands in the high table.
+                    self.oam.write_while_drawing(v, Self::evaluated_sprite(a));
+                } else {
+                    let ok = self.vram_open(a);
+                    self.oam.write(v, ok);
+                }
             }
             0x15 => self.vram.write_vmain(v),
             0x16 => self.vram.write_addr_low(v),
@@ -255,6 +282,11 @@ impl Ppu {
 
     /// Read a register; `None` for write-only ones (the caller returns open bus).
     pub fn read(&mut self, reg: u8) -> Option<u8> {
+        self.read_at(reg, Access::IDLE)
+    }
+
+    /// As `read`, with the beam's position (the OAM data port shows the evaluator's byte while drawing).
+    pub fn read_at(&mut self, reg: u8, a: Access) -> Option<u8> {
         Some(match reg {
             0x34..=0x36 => {
                 let product = i32::from(self.m7a) * i32::from(self.m7b);
@@ -264,7 +296,11 @@ impl Ppu {
             }
             0x37 => return None,
             0x38 => {
-                let v = self.oam.read();
+                let v = if self.drawing(a) {
+                    self.oam.read_while_drawing(Self::evaluated_sprite(a))
+                } else {
+                    self.oam.read()
+                };
                 self.ppu1_bus = v;
                 v
             }
@@ -342,15 +378,47 @@ mod tests {
     const BLANK: Access = Access {
         vblank: true,
         hblank: false,
+        dot: 0,
     };
     const ACTIVE: Access = Access {
         vblank: false,
         hblank: false,
+        dot: 0,
     };
     const HBLANK: Access = Access {
         vblank: false,
         hblank: true,
+        dot: 0,
     };
+
+    const DRAWING_AT_DOT_40: Access = Access {
+        vblank: false,
+        hblank: false,
+        dot: 40,
+    };
+
+    #[test]
+    fn while_drawing_the_oam_port_uses_the_evaluators_address() {
+        let mut p = Ppu::default();
+        for (i, b) in p.oam.bytes.iter_mut().enumerate().take(0x200) {
+            *b = i as u8;
+        }
+        p.write(0x02, 0x40, BLANK); // the CPU's address: byte $80
+        assert_eq!(
+            p.read_at(0x38, DRAWING_AT_DOT_40),
+            Some(80),
+            "sprite 20, byte $50"
+        );
+        assert_eq!(
+            p.read_at(0x38, BLANK),
+            Some(0x80),
+            "outside the picture the CPU's address"
+        );
+        // A write while drawing lands in the high table and leaves the low table alone.
+        p.write(0x04, 0x5A, DRAWING_AT_DOT_40);
+        assert_eq!(p.oam.bytes[0x200 + 5], 0x5A);
+        assert_eq!(p.oam.bytes[0x80], 0x80);
+    }
 
     #[test]
     fn vram_is_blocked_while_drawing_but_the_address_moves() {

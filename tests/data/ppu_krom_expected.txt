@@ -31,7 +31,7 @@ Interlace/InterlaceMystHDMA/InterlaceMystHDMA 0.797
 Interlace/InterlaceScroll/InterlaceScroll 0.667
 Interlace/InterlaceSimpsonsHDMA/InterlaceSimpsonsHDMA 0.877
 Mode7/Perspective/Perspective 0.995
-Mode7/StarWars/StarWars 0.867
+Mode7/StarWars/StarWars 0.995
 Mosaic/Mode5/MosaicMode5 0.899
 Rings/Rings 0.995
 Window/WindowHDMA/WindowHDMA 0.995

@@ -329,9 +329,7 @@ impl Dsp {
                 ram[usize::from(a.wrapping_add(1))] = (v >> 8) as u8;
             }
         }
-        if self.echo_idx == 0 {
-            self.echo_len = u16::from(regs[0x7D] & 15) << 9;
-        }
+        self.echo_len = u16::from(regs[0x7D] & 15) << 9;
         self.echo_idx += 1;
         if self.echo_idx >= self.echo_len {
             self.echo_idx = 0;

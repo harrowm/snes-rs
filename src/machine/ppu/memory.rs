@@ -252,6 +252,17 @@ impl Oam {
         self.addr = (self.addr + 1) & 0x3FF;
     }
 
+    /// `$2104` while the picture is drawn: the evaluator's address is used, which is in the high table;
+    /// the CPU's address (and the low table) are untouched.
+    pub fn write_while_drawing(&mut self, v: u8, sprite: usize) {
+        self.bytes[0x200 + (sprite >> 2)] = v;
+    }
+
+    /// `$2138` while the picture is drawn: the first byte of the sprite being evaluated.
+    pub fn read_while_drawing(&self, sprite: usize) -> u8 {
+        self.bytes[sprite * 4]
+    }
+
     /// `$2138`.
     pub fn read(&mut self) -> u8 {
         let v = self.bytes[self.index()];

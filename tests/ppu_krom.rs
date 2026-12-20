@@ -25,6 +25,15 @@ fn find_roms(dir: &Path, out: &mut Vec<PathBuf>) {
 
 const FRAMES: u32 = 150;
 
+/// The screenshot of a scrolling demo was taken at one moment of its animation: how many frames to run.
+fn frames_for(rom: &Path) -> u32 {
+    match rom.file_stem().and_then(|s| s.to_str()) {
+        // The crawl reaches the screenshot's position after 262 frames (a scan found a perfect match there).
+        Some("StarWars") => 262,
+        _ => FRAMES,
+    }
+}
+
 /// Run `rom` and return its similarity to the screenshot (0 if the size differs).
 fn compare(rom: &Path) -> f64 {
     let bytes = std::fs::read(rom).unwrap();
@@ -32,7 +41,7 @@ fn compare(rom: &Path) -> f64 {
         return 0.0;
     };
     let mut c = Console::new(cart);
-    for _ in 0..FRAMES {
+    for _ in 0..frames_for(rom) {
         c.run_frame();
     }
     let frame = c.snes.ppu.frame();

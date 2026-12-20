@@ -25,15 +25,17 @@ caches are still unverified, and need a hardware capture to settle.
 
 ### AccuracySNES results (2026-12-19)
 
-`tests/accuracysnes.rs` runs the self-reporting AccuracySNES ROM: 298 of 304 Scored tests pass (277 before this
+`tests/accuracysnes.rs` runs the self-reporting AccuracySNES ROM: 301 of 304 Scored tests pass (277 before this
 work). Still failing, tracked in `tests/data/accuracysnes_failing.txt` (the list may only shrink):
 - **E4.01**: checks the real boot ROM's bytes. Ours is our own clean-room code, so this fails by design.
-- **C1.08, C3.12, C7.10**: OAM and CGRAM accesses during active display use an address the renderer drives. They
-  need a dot-accurate PPU (plan step 4).
-- **A5.S17 (V17)**: WDM timing. m65c816 models WDM as an opcode fetch plus an internal cycle and passes all
-  SingleStepTests vectors; whether hardware reads the signature byte instead is unconfirmed, so no issue raised yet.
-- **E9.13 (V18)**: the echo FIR test. It passed or failed depending on boot-ROM timing, so it is sensitive to where
-  the echo ring pointer is when the previous test ends. Not understood yet.
+- **C3.12**: a CGRAM write during active display reaches the colour being drawn. Implemented and reverted: it passes
+  C3.12 but D1.02 then fails (see V31 and V32). C1.08 and C7.10 (OAM during the picture) now pass.
+- **A5.S17 (V17)**: WDM timing. m65c816 models WDM as an opcode fetch plus an internal cycle (the SingleStep data).
+  With the signature byte read as an operand instead (tried in a scratch copy) the test passes, so hardware reads it:
+  raised as harrowm/m65c816#3. *Caution (V32):* that change moves D1.02 (DMA 8 clocks/byte), which then needs the DMA
+  start aligned to an eight-clock grid (`wait = (8 - total % 8) % 8` before the 8-clock overhead); with both, the three
+  pass. Neither can go in until the crate offers the operand-fetch form.
+- **E9.13 (V18)**: fixed by reading EDL every sample (V30); it had depended on where the echo offset was.
 Fixed from the ROM's findings: sprite range/time-over flags and the 34-sliver rule, `$213E` open-bus bit, VRAM read
 latch order, no `$2180` write from WRAM by DMA, SPC700 TEST register (timer halt, write protect, wait states), boot ROM
 zero-fill of `$01-$EF`, OUTX scale (top 8 bits of the 15-bit sample), KON holds the last value written.
@@ -88,3 +90,36 @@ feedback = sum x EFB >> 7, written with bit 0 cleared) fails exactly vectors `$0
 our emulator reported. Clearing bit 0 of the filter sum first fits all 14, including the random-coefficient one. The
 rule is applied to the FIR output wherever it is used, which also feeds the EVOL output mix; the ROM only checks the
 feedback path, so the output path is an assumption *(verify)*. The vectors are in `apu/tests/dsp.rs`.
+
+## V30. The echo length is read every sample
+
+We re-read EDL on every sample, so a shorter delay takes effect at once; the first model latched it only when the
+offset wrapped to 0. AccuracySNES E9.13 needs the immediate form (it writes EDL = 0 and expects a write at ESA within
+~100 samples); blargg's echo-delay tests pass either way. *(verify: the hardware may latch and that test rely on
+something else.)*
+
+## V31. OAM while the picture is drawn
+
+While a line is being drawn the evaluator, not the CPU, owns the OAM address: a read of `$2138` returns the first
+byte of the sprite being evaluated (two dots per sprite) and a write of `$2104` lands in the high table (byte
+`$200 + sprite/4`), leaving the low table and the CPU's address alone (AccuracySNES C1.08, C7.10). The dot-to-sprite
+mapping is a guess that fits those two tests. *(verify)*
+
+The same idea for CGRAM (a `$2122` write while drawing reaching the colour being drawn, C3.12) was tried and
+reverted: it makes D1.02 (DMA 8 clocks/byte) fail, because that test is sensitive to colour 0 being overwritten
+by the earlier C3.12 write, and it passes on hardware, so the model of *which* colour is drawn must differ.
+
+## V32. DMA start alignment
+
+SNESdev wiki: DMA starts on an eight-master-clock grid. Modelled in a scratch copy as a wait to the next multiple of
+eight clocks before the eight-clock overhead. With the current CPU timing it makes D1.02 fail; with WDM reading its
+signature byte (m65c816#3) it makes D1.02 pass, so both go together. Not in the tree yet. *(verify)*
+
+## V33. The remaining krom screenshots below 0.99
+
+Scanning every frame from 5 to 400 for the best match: StarWars is a perfect match at frame 262 (the crawl; the test
+now runs that many frames). MosaicMode5's screenshot was taken with the R button held to a large mosaic size (the demo
+is driven by the pad), so it cannot match without input. The Interlace demos scroll between fields, so the two
+fields woven into one picture comb, which hardware does too; a screenshot from an emulator that draws both fields
+from one frame will not match. InterlaceFont (0.96), InterlaceMoogle (0.97), RedSpace9BitHDMA (0.98) and the
+PseudoHiRes HiColor demos (0.84) are static pictures that differ in detail; not yet understood.
