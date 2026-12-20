@@ -41,7 +41,7 @@ What the tests cover:
 
 - **CPU:** krom, gilyon and op_timing suites. **SPC700:** the single-step suite (256 opcodes x 1000 cases) and
   blargg's timer and memory-timing ROMs.
-- **Timing and hardware quirks:** the AccuracySNES ROM passes 300 of its 304 scored tests with our own boot ROM (302 with a real dump in
+- **Timing and hardware quirks:** the AccuracySNES ROM passes 302 of its 304 scored tests with our own boot ROM (all 304 with a real dump in
   `roms/spc700.rom`, which is never committed); the failures are listed in `tests/data/accuracysnes_failing*.txt` and can only get fewer.
 - **Super FX:** all 58 krom instruction and plot demos match their screenshots.
 - **PPU:** 43 krom screenshots are compared; 26 match to 99% or better, including mode 7 perspective and all ten

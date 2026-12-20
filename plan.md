@@ -6,7 +6,7 @@ no coprocessor) and whose second job is to be a **showcase for the `m65c816` cra
 variant "for a SNES", a cycle-by-cycle `Bus` trait and a tiny SNES host in `tests/common/snes.rs`.
 This project is the real machine behind that host.
 
-Status: **M0-M9 done; M10 (stretch goals) in progress: SuperFX, SA-1, offset-per-tile and AccuracySNES (300/304) done.** Decided by the owner: MIT OR Apache-2.0, clean room, our own sound crate, SuperFX after DKC. The milestone table below carries the per-milestone status.
+Status: **M0-M9 done; M10 (stretch goals) in progress: SuperFX, SA-1, offset-per-tile and AccuracySNES (302/304, 304 with a real boot ROM) done.** Decided by the owner: MIT OR Apache-2.0, clean room, our own sound crate, SuperFX after DKC. The milestone table below carries the per-milestone status.
 our own sound chip crate; `as65c816` is used wherever it can be (section 3a); `m65c816` and `as65c816` issues are
 raised on their GitHub repos as they turn up. Section 9 has what is still open.
 

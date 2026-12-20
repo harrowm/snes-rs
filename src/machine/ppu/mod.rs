@@ -266,8 +266,13 @@ impl Ppu {
                 }
             }
             0x22 => {
-                let ok = self.cgram_open(a);
-                self.cgram.write(v, ok);
+                if self.drawing(a) {
+                    // The colour being drawn (the backdrop, as far as this renderer knows), not CGADD.
+                    self.cgram.write_while_drawing(v);
+                } else {
+                    let ok = self.cgram_open(a);
+                    self.cgram.write(v, ok);
+                }
             }
             _ => {}
         }
@@ -418,6 +423,20 @@ mod tests {
         p.write(0x04, 0x5A, DRAWING_AT_DOT_40);
         assert_eq!(p.oam.bytes[0x200 + 5], 0x5A);
         assert_eq!(p.oam.bytes[0x80], 0x80);
+    }
+
+    #[test]
+    fn while_drawing_a_palette_write_reaches_the_colour_being_drawn_not_cgadd() {
+        let mut p = Ppu::default();
+        p.write(0x21, 0x10, BLANK); // CGADD = $10
+        p.write(0x22, 0x34, DRAWING_AT_DOT_40);
+        p.write(0x22, 0x12, DRAWING_AT_DOT_40);
+        assert_eq!(p.cgram.colours[0], 0x1234, "the drawn colour (backdrop)");
+        assert_eq!(p.cgram.colours[0x10], 0, "not the CPU's address");
+        // The CPU's address still stepped: the next write outside the picture goes to $11.
+        p.write(0x22, 0x78, BLANK);
+        p.write(0x22, 0x56, BLANK);
+        assert_eq!(p.cgram.colours[0x11], 0x5678);
     }
 
     #[test]

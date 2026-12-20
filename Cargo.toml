@@ -30,7 +30,7 @@ as65c816 = { version = "0.10.0", default-features = false }
 eframe = { version = "0.38", optional = true }
 cpal = { version = "0.18", optional = true }
 rfd = { version = "0.18", optional = true }
-m65c816 = { version = "0.2.5", features = ["serde"] }
+m65c816 = { version = "0.2.6", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 spc700-dsp = { path = "apu", version = "0.1.0", features = ["serde"] }
 superfx-gsu = { path = "gsu", version = "0.1.0", features = ["serde"] }

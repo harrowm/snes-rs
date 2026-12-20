@@ -25,16 +25,13 @@ caches are still unverified, and need a hardware capture to settle.
 
 ### AccuracySNES results (2026-12-19)
 
-`tests/accuracysnes.rs` runs the self-reporting AccuracySNES ROM: 300 of 304 Scored tests pass (277 before this
+`tests/accuracysnes.rs` runs the self-reporting AccuracySNES ROM: 302 of 304 Scored tests pass (277 before this
 work). Still failing, tracked in `tests/data/accuracysnes_failing.txt` (the list may only shrink):
 - **E4.01**: checks the real boot ROM's bytes. Ours is our own clean-room code, so this fails by design; with a real
   dump in `roms/spc700.rom` (git-ignored, never committed) it passes, and so does E9.13 (real boot timing). The
-  ratchet has a second list for that case, `tests/data/accuracysnes_failing_real_ipl.txt`: 302 of 304 pass.
-- **A5.S17 (V17)**: WDM timing. m65c816 models WDM as an opcode fetch plus an internal cycle (the SingleStep data).
-  With the signature byte read as an operand instead (tried in a scratch copy) the test passes, so hardware reads it:
-  raised as harrowm/m65c816#3. It cannot go in alone, see V32.
-- **C3.12**: a CGRAM write during active display reaches the colour being drawn; passes with the WDM change (V32), and
-  until then breaks D1.02, so it is held back. C1.08 and C7.10 (OAM during the picture) now pass.
+  ratchet has a second list for that case, `tests/data/accuracysnes_failing_real_ipl.txt`: all 304 pass.
+- **A5.S17 (V17), C3.12, D1.02**: pass. m65c816 0.2.6 (harrowm/m65c816#3) reads WDM's signature byte on the Ricoh chip;
+  with it a `$2122` write while drawing lands on colour 0 (C3.12) and D1.02 passes (V32).
 - **E9.13 (V18, V30)**: depends on the phase of the free-running echo offset, which needs the real boot timing; it passes with the real boot ROM.
 Fixed from the ROM's findings: sprite range/time-over flags and the 34-sliver rule, `$213E` open-bus bit, VRAM read
 latch order, no `$2180` write from WRAM by DMA, SPC700 TEST register (timer halt, write protect, wait states), boot ROM
@@ -110,9 +107,9 @@ The same idea for CGRAM (a `$2122` write while drawing reaching the colour being
 reverted: it makes D1.02 (DMA 8 clocks/byte) fail, because that test is sensitive to colour 0 being overwritten
 by the earlier C3.12 write, and it passes on hardware, so the model of *which* colour is drawn must differ.
 
-## V32. What it takes to pass A5.S17, C3.12 and D1.02 together
+## V32. What it took to pass A5.S17, C3.12 and D1.02 together (done)
 
-Tried in a scratch copy (all other AccuracySNES results unchanged, so only E4.01 fails):
+Tried in a scratch copy, then done with m65c816 0.2.6 (all other AccuracySNES results unchanged, so only E4.01 fails):
 1. `WDM` reads its signature byte (harrowm/m65c816#3),
 2. a `$2122` write while the picture is drawn lands on colour 0 (the colour being drawn),
 3. the long dots of V34.

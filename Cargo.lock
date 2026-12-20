@@ -1970,9 +1970,9 @@ dependencies = [
 
 [[package]]
 name = "m65c816"
-version = "0.2.5"
+version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab9f8259022e7a265fab3429855145ae21a682ea737993b416c2d39e90ffaca4"
+checksum = "c17b4ca7f461fc1a7b69165f6716daacd7885ce9c722c126397a7533ad599387"
 dependencies = [
  "m65c816-isa",
  "serde",

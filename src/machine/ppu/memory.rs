@@ -158,6 +158,18 @@ impl Cgram {
         }
     }
 
+    /// `$2122` while the picture is drawn: the pair goes to the colour being drawn (colour 0 here), and the
+    /// CPU's address still steps (AccuracySNES C3.12).
+    pub fn write_while_drawing(&mut self, v: u8) {
+        match self.latch.take() {
+            None => self.latch = Some(v),
+            Some(low) => {
+                self.colours[0] = u16::from(low) | u16::from(v & 0x7F) << 8;
+                self.index = self.index.wrapping_add(1);
+            }
+        }
+    }
+
     /// Was the most recent `read` the high byte?
     pub fn last_read_was_high(&self) -> bool {
         self.last_read_high
