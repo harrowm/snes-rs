@@ -303,7 +303,9 @@ impl Snes {
             }
             return self.open_bus;
         }
-        self.ppu.read_at(reg, self.access()).unwrap_or(self.open_bus)
+        self.ppu
+            .read_at(reg, self.access())
+            .unwrap_or(self.open_bus)
     }
 
     fn latch_counters(&mut self) {
