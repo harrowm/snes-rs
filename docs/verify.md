@@ -124,8 +124,10 @@ A line is 1364 clocks in 340 dots (0-339): every dot is four clocks except 323 a
 which reaches 340 and made AccuracySNES B2.01 pass only by sampling luck. The op-timing golden moved by one dot.
 ## V33. The remaining krom screenshots below 0.99
 
-Scanning every frame from 5 to 400 for the best match: StarWars is a perfect match at frame 262 (the crawl; the test
-now runs that many frames). MosaicMode5's screenshot was taken with the R button held to a large mosaic size (the demo
+Scanning every frame from 5 to 400 for the best match: StarWars is a perfect match at frame 262 (the crawl) and
+WaveHDMA at frame 184 (the test now runs those frame counts). HiColor1241DLair's screenshot is 256x225, a size the
+PPU never makes (0.0). RotZoom and MosaicMode3 are driven by the pad, WindowMultiHDMA and InterlaceRPG animate or
+need input (best 0.47 and 0.36). MosaicMode5's screenshot was taken with the R button held to a large mosaic size (the demo
 is driven by the pad), so it cannot match without input. The Interlace demos scroll between fields, so the two
 fields woven into one picture comb, which hardware does too; a screenshot from an emulator that draws both fields
 from one frame will not match. InterlaceFont (0.96), InterlaceMoogle (0.97), RedSpace9BitHDMA (0.98) and the

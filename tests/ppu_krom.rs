@@ -30,6 +30,8 @@ fn frames_for(rom: &Path) -> u32 {
     match rom.file_stem().and_then(|s| s.to_str()) {
         // The crawl reaches the screenshot's position after 262 frames (a scan found a perfect match there).
         Some("StarWars") => 262,
+        // The wave is at the screenshot's phase after 184 frames (a perfect match).
+        Some("WaveHDMA") => 184,
         _ => FRAMES,
     }
 }

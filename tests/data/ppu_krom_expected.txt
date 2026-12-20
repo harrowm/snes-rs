@@ -25,6 +25,7 @@ HDMA/Mode7HDMA/Mode7HDMA 0.995
 HDMA/RedSpace9BitHDMA/RedSpace9BitHDMA 0.977
 HDMA/RedSpaceHDMA/RedSpaceHDMA 0.995
 HDMA/RedSpaceIndirectHDMA/RedSpaceIndirectHDMA 0.995
+HDMA/WaveHDMA/WaveHDMA 0.995
 Interlace/InterlaceFont/InterlaceFont 0.953
 Interlace/InterlaceMoogle/InterlaceMoogle 0.968
 Interlace/InterlaceMystHDMA/InterlaceMystHDMA 0.797
