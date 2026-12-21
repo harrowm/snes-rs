@@ -135,6 +135,11 @@ pub struct Timing {
     pub stagger: u8,
     /// The value of a voice's key-on countdown (5 down to 1) at whose envelope step the start address is taken.
     pub start_at: u8,
+    /// The key-on countdown value at whose envelope step the directory entry is read (the address is then known, but decoding
+    /// starts only at `start_at`).
+    pub dir_at: u8,
+    /// How many clocks earlier than the stagger says voice 0 reads its directory entry (`V2 dir.start.*`: voice 0 is the odd one out).
+    pub v0_dir_early: u8,
     /// The key-on countdown value (at the header read) from which a changed header is noticed.
     pub watch_from: u8,
     /// The key-on countdown value at which a GAIN-mode voice steps its envelope once (0 = the last silent sample).
@@ -185,6 +190,8 @@ impl Default for Timing {
             voice_start: 28,
             stagger: 3,
             start_at: 2,
+            dir_at: 4,
+            v0_dir_early: 8,
             watch_from: 2,
             gain_at: 0,
             at,
@@ -258,6 +265,14 @@ impl Timing {
         }
         if name == "watch_from" {
             self.watch_from = clock;
+            return true;
+        }
+        if name == "dir_at" {
+            self.dir_at = clock;
+            return true;
+        }
+        if name == "v0_dir_early" {
+            self.v0_dir_early = clock;
             return true;
         }
         if name == "start_at" {
@@ -345,6 +360,7 @@ pub struct Voice {
     started: bool,
     /// Keyed on, and the start address has not been taken yet.
     loading: bool,
+    addr_set: bool,
     /// The sample count at which an end-without-loop block stops the voice.
     stop_at: u32,
     env_before: i32,
@@ -378,6 +394,7 @@ impl Default for Voice {
             hdr: 0,
             started: false,
             loading: false,
+            addr_set: false,
             stop_at: u32::MAX,
             env_before: 0,
             fresh: false,
@@ -503,10 +520,13 @@ impl Dsp {
         }
         for n in 0..8u8 {
             for (e, &ev) in ALL_EVENTS.iter().enumerate().take(VOICE_EVENTS) {
-                let c = (u32::from(self.timing.voice_start)
+                let mut c = u32::from(self.timing.voice_start)
                     + u32::from(self.timing.stagger) * u32::from(n)
-                    + u32::from(self.timing.at[e]))
-                    & 31;
+                    + u32::from(self.timing.at[e]);
+                if n == 0 && matches!(ev, Ev::DirStartLo | Ev::DirStartHi) {
+                    c = c.wrapping_sub(u32::from(self.timing.v0_dir_early));
+                }
+                let c = c & 31;
                 s[c as usize].push((ev, n));
             }
         }
@@ -762,6 +782,7 @@ impl Dsp {
         v.hdr = rd(ram, v.hdr_addr);
         v.started = true;
         v.loading = true;
+        v.addr_set = false;
         v.stop_at = u32::MAX;
         v.endx_clear = true;
         v.endx_set = false;
@@ -855,10 +876,17 @@ impl Dsp {
         v.env_before = v.env;
         v.silent = false;
         if v.kon_delay > 0 {
-            if v.loading && v.kon_delay <= self.timing.start_at {
-                v.loading = false;
+            if v.loading && !v.addr_set && v.kon_delay <= self.timing.dir_at {
+                v.addr_set = true;
                 v.addr = v.lat.start;
                 v.hdr_addr = v.addr;
+            }
+            if v.loading && v.kon_delay <= self.timing.start_at {
+                v.loading = false;
+                if !v.addr_set {
+                    v.addr = v.lat.start;
+                    v.hdr_addr = v.addr;
+                }
             }
             v.kon_delay -= 1;
             v.silent = true;

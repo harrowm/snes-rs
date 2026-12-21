@@ -34,8 +34,6 @@ Timing/Voice/V2 adsr0.70
 Timing/Voice/V2 adsr0.80
 Timing/Voice/V2 dir.loop.lsb
 Timing/Voice/V2 dir.loop.msb
-Timing/Voice/V2 dir.start.lsb
-Timing/Voice/V2 dir.start.msb
 Timing/Voice/V2 pitchl
 Timing/Voice/V3 BRR.header.03
 Timing/Voice/V3 BRR.sample.lsb
