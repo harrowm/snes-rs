@@ -187,3 +187,7 @@ prints what our DSP made for one test, to compare with the ROM's expected CRC). 
 - Still open: `Order/endx after final brr decode` expects ENDX clear on the first read and set on the next two for all eight voices (reads
   one sample apart); BRR block 1 (`$C1`, end, no loop) of a pitch-`$1000` voice; neither the header-read time nor the final-group-decode time
   fits (the former is about 12 samples early, the latter about 4 late), and no single `endx.set` clock or decode lookahead fixes it.
+- Tried and rejected: polling KON on the other sample parity makes `Timing/Voice/V3 adsr1.E0` pass, but breaks `apu/tests/dsp.rs` (a fresh
+  DSP must poll on its first sample), so it is only a phase artefact of where `spc_dsp6` starts, not a rule.
+- Open, analysed: `KON/kon then change pitch` expects the pitch pulse to hit the voice from trial 4 on (`0008` x4 then `0018` x4 for all
+  eight voices; ours switches at trial 3). `KON/kon then koff` is not explained by a window of caught trials per voice.
