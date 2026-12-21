@@ -19,3 +19,17 @@ facts are tagged *(verify)* and listed in `docs/verify.md`.
   `cargo test --workspace`. Do not pipe a gate through `tail`.
 - Owner authorised (2026-12-19): push to main on harrowm/snes-rs after each milestone. Tags, releases and
   `cargo publish` still need an explicit go-ahead.
+
+## Working notes
+- Crates in this repo: `apu/` = `spc700-dsp`, `gsu/` = `superfx-gsu`, `sa1/` = `sa1-chip`; all need Rust 1.96. v0.1.0 is released
+  (GitHub + crates.io); a new release needs the owner's go-ahead.
+- Coverage gate: also run `cargo llvm-cov --workspace --no-report` then `./scripts/check_coverage.sh` in an rsync'd copy, after
+  `cargo llvm-cov clean --workspace` (stale data gives bogus low numbers). A full gate takes 30+ minutes.
+- `roms/spc700.rom` is a real 64-byte boot ROM kept locally (never committed). With it present the AccuracySNES ratchet uses
+  `tests/data/accuracysnes_failing_real_ipl.txt`; CI has none and uses `accuracysnes_failing.txt`. The `spc_dsp6` ratchet
+  (`tests/spc_dsp6.rs`) is meant to run with our own boot ROM: move the file aside to match CI.
+- S-DSP (`apu/src/dsp.rs`) runs one SPC700 clock at a time; event clocks live in `Timing` and were calibrated by search against
+  blargg `spc_dsp6` (see `docs/verify.md` V35/V36). Tools: `examples/dsp6survey` (`TIMING=name=clock,...`, `SHOW=<test>`),
+  `UPDATE_RATCHET=1` rewrites `tests/data/spc_dsp6_failing.txt`. `Ppu::draw = false` skips drawing for such tools.
+- Save states carry a version in `src/machine/state.rs`; bump it when a serialised struct changes.
+- Open items: `harrowm/m65c816#3` (WDM operand, AccuracySNES A5.S17), krom screenshots below 0.99, `spc_dsp6` (48 failing).
