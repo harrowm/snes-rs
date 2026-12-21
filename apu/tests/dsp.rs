@@ -140,6 +140,33 @@ fn in_gain_mode_decay_ends_at_the_level_named_by_the_gain_registers_top_bits() {
 }
 
 #[test]
+fn the_bent_line_step_is_chosen_from_the_level_the_previous_sample_would_have_given() {
+    // $5E0 then linear increase at rate 0 (would give $600, not stored): the bent line then adds 8, not $20.
+    let mut a = gain_rig(0x5E);
+    a.io.dsp_regs[0x07] = 0xC0;
+    run(&mut a, 1);
+    a.io.dsp_regs[0x07] = 0xFF;
+    run(&mut a, 1);
+    a.io.dsp_regs[0x07] = 0xE0;
+    run(&mut a, 2);
+    assert_eq!(a.io.dsp.voices[0].env, 0x5E8);
+    // After a level below zero ($1F then linear decrease at rate 0) it also adds 8.
+    let mut b = gain_rig(0x02);
+    b.io.dsp_regs[0x07] = 0xBF; // exponential decrease: $20 -> $1F
+    run(&mut b, 1);
+    b.io.dsp_regs[0x07] = 0x80;
+    run(&mut b, 1);
+    b.io.dsp_regs[0x07] = 0xFF;
+    run(&mut b, 1);
+    assert_eq!(b.io.dsp.voices[0].env, 0x27);
+    // From a stored level that is low and a previous level that is too, it adds $20.
+    let mut c = gain_rig(0x02);
+    c.io.dsp_regs[0x07] = 0xFF;
+    run(&mut c, 1);
+    assert_eq!(c.io.dsp.voices[0].env, 0x40);
+}
+
+#[test]
 fn voice_registers_report_envelope_and_output() {
     let mut a = rig(FLAT);
     key_on(&mut a, 1);

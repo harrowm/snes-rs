@@ -70,6 +70,9 @@ pub struct Voice {
     pub env: i32,
     /// Samples left of the 5-sample silence after a key-on.
     pub kon_delay: u8,
+    /// The level the last GAIN step would have given, stored or not and not clamped: the bent-line gain
+    /// picks its step from it.
+    pub hidden: i32,
     /// Address of the current BRR block.
     pub addr: u16,
     /// The 16 samples of the current block.
@@ -444,7 +447,7 @@ impl Dsp {
                     1 => exp,
                     2 => 32,
                     _ => {
-                        if env < 0x600 {
+                        if (0..0x600).contains(&v.hidden) {
                             32
                         } else {
                             8
@@ -453,6 +456,7 @@ impl Dsp {
                 };
                 (env + step, self.rate_hits(gain & 31))
             };
+            v.hidden = next;
             if v.mode == Mode::Attack && !(0..=0x7FF).contains(&next) {
                 v.mode = Mode::Decay;
             }

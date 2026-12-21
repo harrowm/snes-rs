@@ -146,4 +146,7 @@ expected string follows from the CRC with a small search). Rules that fit every 
   `DSSD` five times.
 - Our voice used to output 0 at pitch 0 after a key-on (the interpolator window started three samples late), so every probe read `S`; fixed by
   reading the stream's samples `pos` to `pos + 3`. Save states are version 3.
-The ROM then stops at `Envelope/gain $E0 threshold`.
+- The bent-line gain (`$E0`-`$FF`) adds `$20` only if the *previous* sample's level (the one its step would have given, stored or not,
+  not clamped) was in 0..$600, else 8: `$5E0` then a rate-0 linear increase (would give `$600`) then `$FF` gives `$5E8`; `$1F` then a rate-0
+  linear decrease (would give -1) then `$FF` gives `$27`. The expected values came from the ROM's CRC like the letters.
+The ROM then stops at `Envelope/hidden env 0 at kon`.
