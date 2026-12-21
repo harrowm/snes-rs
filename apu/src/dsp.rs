@@ -348,6 +348,7 @@ pub struct Voice {
     /// The sample count at which an end-without-loop block stops the voice.
     stop_at: u32,
     env_before: i32,
+    env_seen: i32,
     endx_set: bool,
     endx_clear: bool,
     /// This voice's last output (15-bit, after the envelope), for pitch modulation.
@@ -375,6 +376,7 @@ impl Default for Voice {
             loading: false,
             stop_at: u32::MAX,
             env_before: 0,
+            env_seen: 0,
             endx_set: false,
             endx_clear: false,
             out: 0,
@@ -624,7 +626,7 @@ impl Dsp {
                 }
             }
             Ev::Outx => regs[base + 9] = (self.voices[n].lat.out >> 7) as u8,
-            Ev::Envx => regs[base + 8] = (self.voices[n].env >> 4) as u8,
+            Ev::Envx => regs[base + 8] = (self.voices[n].env_seen >> 4) as u8,
 
             Ev::Counter => {
                 self.counter = if self.counter == 0 {
@@ -857,6 +859,7 @@ impl Dsp {
         } else {
             self.envelope(&mut v);
         }
+        v.env_seen = v.env;
         self.voices[n] = v;
     }
 

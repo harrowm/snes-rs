@@ -15,7 +15,6 @@ Misc/brr not always decoding
 Misc/interp pos clamped at $7FFF
 Order/brr interp pos clamp time
 Order/endx after final brr decode
-Order/flg.80 clears next envx
 Order/noise rate flg.1F
 Order/pitch added before interp
 Order/pitch after brr

@@ -171,7 +171,7 @@ RAM read and write the DSP makes is an event ([`Ev`]) at a clock of the sample g
 voice, which starts 3 clocks after the previous one; global events are absolute). The defaults are a first guess: the 9-stage voice
 pipeline the test names suggest (V1 SRCN, V2 directory/ADSR/pitch low, V3 header/BRR/gain/pitch high, V4-5 volume, V7 ENDX, V8 OUTX,
 V9 ENVX) and the global clocks the names give (pmon 27, dir/eon/non 28, kon clear 29, flg.1F/koff/kon 30, echo 22-30).
-Status: 60 of 111 pass (V37; 58 at the first search) (27 before the rewrite). The event clocks were found by a search over the survey (every single clock tried in turn, kept when more
+Status: 61 of 111 pass (V37; 58 at the first search) (27 before the rewrite). The event clocks were found by a search over the survey (every single clock tried in turn, kept when more
 tests passed); `Envelope/hidden env 0 at kon` was lost by it (it needs the envelope at clock 3, which loses 13 others). `tests/spc_dsp6.rs` ratchets the failures. `examples/dsp6survey` lists them (set `TIMING=name=clock,...` to try another table; `SHOW=<test>`
 prints what our DSP made for one test, to compare with the ROM's expected CRC). Open: key-on start address and loop address timing
 (`srcn`, `dir.*`), and the cycles of all other events; see the scan tools in the commit message.
@@ -191,3 +191,6 @@ prints what our DSP made for one test, to compare with the ROM's expected CRC). 
   DSP must poll on its first sample), so it is only a phase artefact of where `spc_dsp6` starts, not a rule.
 - Open, analysed: `KON/kon then change pitch` expects the pitch pulse to hit the voice from trial 4 on (`0008` x4 then `0018` x4 for all
   eight voices; ours switches at trial 3). `KON/kon then koff` is not explained by a window of caught trials per voice.
+- `Order/flg.80 clears next envx`: three ENVX reads one sample apart after a soft reset give `7F 7F 00` for every voice (found by CRC search): the
+  envelope is zeroed at once (`Timing/Voice/V3 flg.80`, `Order/flg.80 after env used` pin that) but ENVX reports the envelope as it was after the
+  last envelope step (`env_seen`), one sample behind. *(verify)*

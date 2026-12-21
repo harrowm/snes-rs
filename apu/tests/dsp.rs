@@ -281,7 +281,8 @@ fn soft_reset_flag_zeroes_the_envelope_at_once() {
     key_on(&mut a, 1);
     run(&mut a, 20);
     a.io.dsp_regs[0x6C] = 0xA0;
-    run(&mut a, 2);
+    // The envelope is zeroed at once, but ENVX shows it one sample later (spc_dsp6 `Order/flg.80 clears next envx`).
+    run(&mut a, 3);
     assert_eq!(a.io.dsp_regs[0x08], 0);
 }
 
