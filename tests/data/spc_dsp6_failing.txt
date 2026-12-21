@@ -5,7 +5,6 @@ KON/hidden env flag during kon
 KON/kon clears independent
 KON/kon decoding when another kon
 KON/kon then another kon
-KON/kon then change pitch
 KON/kon then flg.80
 KON/kon then flg.80 then kon
 KON/kon then koff
@@ -16,7 +15,6 @@ Misc/interp pos clamped at $7FFF
 Order/brr interp pos clamp time
 Order/endx after final brr decode
 Order/noise rate flg.1F
-Order/pitch added before interp
 Order/pitch after brr
 Random/brr while playing
 Random/echo data

@@ -348,6 +348,10 @@ pub struct Voice {
     /// The sample count at which an end-without-loop block stops the voice.
     stop_at: u32,
     env_before: i32,
+    fresh: bool,
+    out_prev: i32,
+    ipos: u32,
+    ifrac: u16,
     env_seen: i32,
     endx_set: bool,
     endx_clear: bool,
@@ -376,6 +380,10 @@ impl Default for Voice {
             loading: false,
             stop_at: u32::MAX,
             env_before: 0,
+            fresh: false,
+            out_prev: 0,
+            ipos: 0,
+            ifrac: 0,
             env_seen: 0,
             endx_set: false,
             endx_clear: false,
@@ -757,6 +765,7 @@ impl Dsp {
         v.stop_at = u32::MAX;
         v.endx_clear = true;
         v.endx_set = false;
+        v.fresh = true;
     }
 
     /// The header of the block being decoded is read again every sample, so one changed underneath the voice
@@ -866,26 +875,52 @@ impl Dsp {
     /// Interpolate this voice's sample, apply the envelope, and move the pitch counter on.
     fn step_out(&mut self, n: usize) {
         let prev_out = if n > 0 { self.voices[n - 1].out } else { 0 };
+        let prev_out_before = if n > 0 {
+            self.voices[n - 1].out_prev
+        } else {
+            0
+        };
         let non = self.l_non & (1 << n) != 0;
         let pmon = self.l_pmon & (1 << n) != 0;
         let noise = self.noise;
         let v = &mut self.voices[n];
         let mut out = 0i32;
         if !v.silent {
+            let fresh = core::mem::take(&mut v.fresh);
+            // The step is added before the interpolation (spc_dsp6 `Order/pitch added before interp`), except on the
+            // first sample after a key-on, which plays from position 0.
+            let mut step = i32::from(v.lat.pitch);
+            if n > 0 && pmon {
+                step = (step * ((prev_out >> 4) + 0x400)) >> 10;
+            }
+            let acc = u32::from(v.frac) + step as u32;
+            let istep = if n > 0 && pmon {
+                (i32::from(v.lat.pitch) * ((prev_out_before >> 4) + 0x400)) >> 10
+            } else {
+                i32::from(v.lat.pitch)
+            };
+            let (ipos, ifrac) = if fresh {
+                (v.pos, v.frac)
+            } else {
+                let a = u32::from(v.ifrac) + istep as u32;
+                (v.ipos + (a >> 12), (a & 0xFFF) as u16)
+            };
+            v.ipos = ipos;
+            v.ifrac = ifrac;
             let raw = if non {
                 i32::from((noise << 1) as i16 >> 1)
             } else {
                 // The four samples interpolated are the ones at `pos` to `pos + 3` of the stream (hardware
                 // decodes ahead, so the first output after a key-on already hears the block's start).
                 let at = |j: isize| -> i32 {
-                    let k = (v.pos as isize + 3 + j) as u32;
+                    let k = (ipos as isize + 3 + j) as u32;
                     if k < v.dec_end {
                         i32::from(v.ring[(k % 12) as usize])
                     } else {
                         0
                     }
                 };
-                let i = usize::from(v.frac >> 4 & 0xFF);
+                let i = usize::from(ifrac >> 4 & 0xFF);
                 let g = |x: usize| i32::from(GAUSS[x]);
                 let mut s = (g(0xFF - i) * at(-3)) >> 10;
                 s += (g(0x1FF - i) * at(-2)) >> 10;
@@ -901,12 +936,7 @@ impl Dsp {
             };
             out = (raw * env) >> 11;
 
-            // Advance the pitch counter.
-            let mut step = i32::from(v.lat.pitch);
-            if n > 0 && pmon {
-                step = (step * ((prev_out >> 4) + 0x400)) >> 10;
-            }
-            let acc = u32::from(v.frac) + step as u32;
+            // The counter that decoding and the end of the stream follow moves on by this sample's step.
             v.frac = (acc & 0xFFF) as u16;
             v.pos += acc >> 12;
             if v.pos >= v.stop_at {
@@ -915,6 +945,7 @@ impl Dsp {
                 v.stop_at = u32::MAX;
             }
         }
+        v.out_prev = v.out;
         v.out = out;
         v.lat.out = out;
     }
