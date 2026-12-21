@@ -178,6 +178,21 @@ fn a_key_on_resets_the_previous_level_and_gain_acts_on_the_last_silent_sample() 
 }
 
 #[test]
+fn a_header_changed_to_end_without_loop_under_a_playing_voice_ends_it_at_once() {
+    let mut a = rig(FLAT);
+    a.io.dsp_regs[0x05] = 0;
+    a.io.dsp_regs[0x07] = 0xFF;
+    key_on(&mut a, 1);
+    run(&mut a, 12);
+    assert!(a.io.dsp.voices[0].env > 0);
+    let header = usize::from(a.io.dsp.voices[0].addr);
+    let old = a.io.ram[header];
+    a.io.ram[header] = (old & !3) | 1;
+    run(&mut a, 2);
+    assert_eq!(a.io.dsp.voices[0].env, 0);
+}
+
+#[test]
 fn voice_registers_report_envelope_and_output() {
     let mut a = rig(FLAT);
     key_on(&mut a, 1);

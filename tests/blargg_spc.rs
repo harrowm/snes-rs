@@ -90,19 +90,19 @@ fn screen_text(c: &Console) -> String {
 
 /// The echo tests (the FIR output lost its bit 0, V29) and the envelope tests (GAIN-mode state changes, `$E0`
 /// threshold, hidden envelope after key-on, ADSR and GAIN, V35) of `spc_dsp6` all pass; the ROM then reaches
-/// `KON/BRR header.03 read times`. The screen scrolls, so only the latest tests are visible.
+/// `KON/envx during kon`. The screen scrolls, so only the latest tests are visible.
 #[test]
 fn spc_dsp6_gets_through_the_echo_and_envelope_tests() {
     let Some((c, _)) = run("spc_dsp6.sfc", 4000) else {
         return;
     };
     let text = screen_text(&c);
-    assert!(text.contains("KON/BRR header"), "stopped earlier:\n{text}");
+    assert!(text.contains("KON/envx"), "stopped earlier:\n{text}");
 }
 
-/// The S-DSP checks (echo, envelope, key-on, noise ...); it stops at `KON/BRR header.03 read times` (V35).
+/// The S-DSP checks (echo, envelope, key-on, noise ...); it stops at `KON/envx during kon` (V35).
 #[test]
-#[ignore = "spc_dsp6 fails at KON/BRR header.03 read times; run with --ignored to see"]
+#[ignore = "spc_dsp6 fails at KON/envx during kon; run with --ignored to see"]
 fn spc_dsp6_passes() {
     let Some((_, px)) = run("spc_dsp6.sfc", 4000) else {
         return;

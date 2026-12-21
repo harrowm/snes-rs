@@ -102,6 +102,10 @@ pub struct Dsp {
     /// The FIR history: eight 15-bit samples per channel.
     fir: [[i16; 8]; 2],
     fir_pos: usize,
+    /// RAM writes the SPC700 made since the last sample: (cycle in the sample, address, old value), so a
+    /// voice can read RAM as it was at its own slot in the sample.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub write_log: Vec<(u8, u16, u8)>,
 }
 
 impl Default for Dsp {
@@ -130,7 +134,19 @@ impl Dsp {
             echo_len: 0,
             fir: [[0; 8]; 2],
             fir_pos: 0,
+            write_log: Vec::new(),
         }
+    }
+
+    /// RAM byte `addr` as it was `t` cycles into this sample's 32 (writes made later are undone).
+    fn ram_at(&self, ram: &[u8], addr: u16, t: u32) -> u8 {
+        let mut v = ram[usize::from(addr)];
+        for &(off, a, old) in self.write_log.iter().rev() {
+            if a == addr && u32::from(off) > t {
+                v = old;
+            }
+        }
+        v
     }
 
     /// Does the rate `rate` (0-31) fire on this sample?
@@ -171,8 +187,7 @@ impl Dsp {
     }
 
     /// Decode the BRR block at `v.addr` into `v.cur`.
-    fn decode_block(v: &mut Voice, ram: &[u8], endx: &mut u8, bit: u8) {
-        let header = ram[usize::from(v.addr)];
+    fn decode_block(v: &mut Voice, ram: &[u8], header: u8, endx: &mut u8, bit: u8) {
         v.end_flags = header & 3;
         if header & 1 != 0 {
             *endx |= bit;
@@ -209,7 +224,8 @@ impl Dsp {
         v.cur = [0; 16];
         v.addr = rd16(ram, u16::from(dir) << 8 | u16::from(srcn) << 2);
         *endx &= !bit;
-        v.end_flags = 0;
+        // The flags the block had when the voice was keyed on: a header that changes to "end, no loop" later is noticed.
+        v.end_flags = ram[usize::from(v.addr)] & 3;
     }
 
     /// Run one sample. `regs` is the 128-byte register file (ENVX/OUTX/ENDX are written back).
@@ -262,13 +278,27 @@ impl Dsp {
             let mut out = 0i32;
             if v.kon_delay > 0 {
                 v.kon_delay -= 1;
+                if v.kon_delay <= 1 {
+                    let header = self.ram_at(ram, v.addr, self.hdr_time(n));
+                    Self::watch_header(&mut v, header);
+                }
                 if v.kon_delay == 0 {
-                    Self::decode_block(&mut v, ram, &mut endx, bit);
+                    let header = self.ram_at(ram, v.addr, self.hdr_time(n));
+                    Self::watch_header(&mut v, header);
+                    Self::decode_block(&mut v, ram, header, &mut endx, bit);
                     if regs[base + 5] & 0x80 == 0 {
                         self.envelope(&mut v, regs, base);
                     }
                 }
             } else {
+                // The flags of the block being played are read again every sample, so a header changed
+                // underneath the voice (even for one sample) is noticed. *(verify)*
+                let header = self.ram_at(ram, v.addr, self.hdr_time(n));
+                Self::watch_header(&mut v, header);
+                v.end_flags = header & 3;
+                if header & 1 != 0 {
+                    endx |= bit;
+                }
                 self.envelope(&mut v, regs, base);
 
                 // Interpolate (or take the noise level).
@@ -307,7 +337,9 @@ impl Dsp {
                 let next = u32::from(v.counter) + step as u32;
                 v.counter = next as u16;
                 if next > 0xFFFF {
-                    Self::next_block(&mut v, ram, dir, regs[base + 4], &mut endx, bit);
+                    let a = Self::next_addr(&v, ram, dir, regs[base + 4]);
+                    let header = self.ram_at(ram, a, self.hdr_time(n));
+                    Self::next_block(&mut v, ram, dir, regs[base + 4], header, &mut endx, bit);
                 }
             }
 
@@ -382,11 +414,46 @@ impl Dsp {
             let s = clamp16(m + ((fir_out[ch] * evol[ch]) >> 7));
             out[ch] = if flg & 0x40 != 0 { 0 } else { s as i16 };
         }
+        self.write_log.clear();
         (out[0], out[1])
     }
 
     /// Move to the next BRR block: loop or continue.
-    fn next_block(v: &mut Voice, ram: &[u8], dir: u8, srcn: u8, endx: &mut u8, bit: u8) {
+    /// A header that has become "end, no loop" since the block was started ends the voice at once (the CPU wrote it
+    /// underneath the voice; spc_dsp6 `KON/BRR header.03 read times`). *(verify)*
+    fn watch_header(v: &mut Voice, header: u8) {
+        if header & 3 == 1 && v.end_flags != 1 {
+            v.mode = Mode::Release;
+            v.env = 0;
+        }
+    }
+
+    /// The address of the block after the current one (the loop point after an end flag).
+    fn next_addr(v: &Voice, ram: &[u8], dir: u8, srcn: u8) -> u16 {
+        if v.end_flags & 1 != 0 {
+            rd16(
+                ram,
+                (u16::from(dir) << 8 | u16::from(srcn) << 2).wrapping_add(2),
+            )
+        } else {
+            v.addr.wrapping_add(9)
+        }
+    }
+
+    /// Cycle within the sample at which a voice reads a BRR header, as far as spc_dsp6 can tell (any of 20-31 fits). *(verify)*
+    fn hdr_time(&self, _n: usize) -> u32 {
+        24
+    }
+
+    fn next_block(
+        v: &mut Voice,
+        ram: &[u8],
+        dir: u8,
+        srcn: u8,
+        header: u8,
+        endx: &mut u8,
+        bit: u8,
+    ) {
         if v.end_flags & 1 != 0 {
             v.addr = rd16(
                 ram,
@@ -399,7 +466,7 @@ impl Dsp {
         } else {
             v.addr = v.addr.wrapping_add(9);
         }
-        Self::decode_block(v, ram, endx, bit);
+        Self::decode_block(v, ram, header, endx, bit);
     }
 
     fn envelope(&self, v: &mut Voice, regs: &[u8; 128], base: usize) {

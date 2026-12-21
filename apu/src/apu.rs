@@ -181,7 +181,9 @@ impl Bus for Io {
         // Writes always reach RAM underneath, even where a register or the ROM is overlaid,
         // unless TEST bit 1 turns RAM writes off.
         if self.test & 0x02 != 0 {
-            self.ram[usize::from(addr)] = v;
+            let old = core::mem::replace(&mut self.ram[usize::from(addr)], v);
+            let at = (self.clock % u64::from(CLOCKS_PER_SAMPLE)) as u8;
+            self.dsp.write_log.push((at, addr, old));
         }
         match addr {
             0xF0 => self.test = v,

@@ -153,4 +153,11 @@ expected string follows from the CRC with a small search). Rules that fit every 
   ADSR to GAIN, or a key-on, starts the bent line from it (`Envelope/hidden env 0 at kon`, `after adsr`, `after gain` pass).
 - GAIN mode runs one sample earlier than ADSR after a key-on: the envelope is stepped on the last of the five silent samples when GAIN is selected
   (the ROM's `hidden env 0 at kon` needs it; ADSR timing is fixed by `envelope rates` and AccuracySNES). *(verify)*
-The ROM then stops at `KON/BRR header.03 read times`.
+- A voice reads the flags of its current BRR header **every sample**, at about cycle 20-31 of the 32 (the CPU's RAM writes are logged with
+  their cycle, so the DSP sees RAM as it was at that moment). A header that becomes "end, no loop" under a voice that started with
+  something else ends it at once (`KON/BRR header.03 read times`: the ROM writes `$01` then `$03` one sample apart and reads ENVX). The
+  exact cycle is not pinned: any of 20-31 passes. *(verify)*
+- `KON/envx during kon` (next test) expects, from a running voice keyed on again, ENVX `0A 0C 0E 00 00 00 00 00 02 04 06` (found by CRC
+  search): the old envelope keeps rising for three more samples, then five zeros, then the new ramp. We give `0C 00 00 00 00 02 04 06 08 0A 0C`.
+  Delaying every re-key-on by two samples fixes that test but breaks the echo tests, so the rule is narrower than that. Open.
+The ROM then stops at `KON/envx during kon`.
