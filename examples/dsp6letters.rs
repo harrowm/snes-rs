@@ -20,4 +20,20 @@ fn main() {
         }
     }
     println!("last nonzero crc bytes {last:02x?}");
+    // The ROM's text (the printed values come last), for reading what a failing probe printed.
+    for row in 0..32 {
+        let text: String = c.snes.ppu.vram.words[0x800 + row * 32..][..32]
+            .iter()
+            .map(|&w| {
+                if w & 0xFF == 0 {
+                    ' '
+                } else {
+                    char::from(w as u8)
+                }
+            })
+            .collect();
+        if !text.trim().is_empty() {
+            println!("{}", text.trim_end());
+        }
+    }
 }

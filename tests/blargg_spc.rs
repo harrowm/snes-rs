@@ -103,20 +103,20 @@ fn spc_dsp6_gets_through_the_echo_tests() {
     );
 }
 
-/// The GAIN-mode envelope tests (attack->decay, decay->sustain, `$E0` threshold) pass (V35); the ROM then
-/// stops at `Envelope/hidden env 0 at kon`.
+/// The envelope tests (GAIN-mode state changes, `$E0` threshold, hidden envelope after key-on, ADSR and GAIN)
+/// pass (V35); the ROM then reaches `KON/BRR header.03 read times`.
 #[test]
 fn spc_dsp6_gets_through_the_gain_state_tests() {
     let Some((c, _)) = run("spc_dsp6.sfc", 4000) else {
         return;
     };
     let text = screen_text(&c);
-    assert!(text.contains("hidden env"), "stopped earlier:\n{text}");
+    assert!(text.contains("KON/BRR header"), "stopped earlier:\n{text}");
 }
 
-/// The S-DSP checks (echo, envelope, key-on, noise ...); it stops at `Envelope/hidden env 0 at kon` (V35).
+/// The S-DSP checks (echo, envelope, key-on, noise ...); it stops at `KON/BRR header.03 read times` (V35).
 #[test]
-#[ignore = "spc_dsp6 fails at Envelope/hidden env 0 at kon; run with --ignored to see"]
+#[ignore = "spc_dsp6 fails at KON/BRR header.03 read times; run with --ignored to see"]
 fn spc_dsp6_passes() {
     let Some((_, px)) = run("spc_dsp6.sfc", 4000) else {
         return;

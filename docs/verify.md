@@ -149,4 +149,8 @@ expected string follows from the CRC with a small search). Rules that fit every 
 - The bent-line gain (`$E0`-`$FF`) adds `$20` only if the *previous* sample's level (the one its step would have given, stored or not,
   not clamped) was in 0..$600, else 8: `$5E0` then a rate-0 linear increase (would give `$600`) then `$FF` gives `$5E8`; `$1F` then a rate-0
   linear decrease (would give -1) then `$FF` gives `$27`. The expected values came from the ROM's CRC like the letters.
-The ROM then stops at `Envelope/hidden env 0 at kon`.
+- The same "previous level" is tracked in ADSR mode (the level the step would give, every sample) and reset to 0 by a key-on, so a switch from
+  ADSR to GAIN, or a key-on, starts the bent line from it (`Envelope/hidden env 0 at kon`, `after adsr`, `after gain` pass).
+- GAIN mode runs one sample earlier than ADSR after a key-on: the envelope is stepped on the last of the five silent samples when GAIN is selected
+  (the ROM's `hidden env 0 at kon` needs it; ADSR timing is fixed by `envelope rates` and AccuracySNES). *(verify)*
+The ROM then stops at `KON/BRR header.03 read times`.

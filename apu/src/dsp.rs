@@ -202,6 +202,7 @@ impl Dsp {
     fn key_on(v: &mut Voice, ram: &[u8], dir: u8, srcn: u8, endx: &mut u8, bit: u8) {
         v.kon_delay = 5;
         v.env = 0;
+        v.hidden = 0;
         v.mode = Mode::Attack;
         v.counter = 0;
         v.out = 0;
@@ -263,6 +264,9 @@ impl Dsp {
                 v.kon_delay -= 1;
                 if v.kon_delay == 0 {
                     Self::decode_block(&mut v, ram, &mut endx, bit);
+                    if regs[base + 5] & 0x80 == 0 {
+                        self.envelope(&mut v, regs, base);
+                    }
                 }
             } else {
                 self.envelope(&mut v, regs, base);
@@ -418,6 +422,7 @@ impl Dsp {
                 _ => (adsr2 & 31, exp),
             };
             let boundary = (i32::from(adsr2 >> 5) + 1) * 0x100;
+            v.hidden = env + step;
             if self.rate_hits(rate) {
                 let next = (env + step).clamp(0, 0x7FF);
                 // The sustain test looks at the level the step would reach, and the step that

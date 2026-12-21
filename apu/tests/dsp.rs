@@ -167,6 +167,17 @@ fn the_bent_line_step_is_chosen_from_the_level_the_previous_sample_would_have_gi
 }
 
 #[test]
+fn a_key_on_resets_the_previous_level_and_gain_acts_on_the_last_silent_sample() {
+    // GAIN $FF (bent line) written while the key-on silence is ending adds $20 (the level starts from 0).
+    let mut a = rig(FLAT);
+    a.io.dsp_regs[0x05] = 0;
+    a.io.dsp_regs[0x07] = 0xFF;
+    key_on(&mut a, 1);
+    run(&mut a, 5);
+    assert_eq!(a.io.dsp.voices[0].env, 0x20);
+}
+
+#[test]
 fn voice_registers_report_envelope_and_output() {
     let mut a = rig(FLAT);
     key_on(&mut a, 1);
