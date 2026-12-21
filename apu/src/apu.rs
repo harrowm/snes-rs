@@ -105,8 +105,7 @@ impl Io {
         let (cpu, timer) = ACCESS_CLOCKS[usize::from(sel & 3)];
         for _ in 0..cpu {
             self.clock += 1;
-            if self.clock.is_multiple_of(u64::from(CLOCKS_PER_SAMPLE)) {
-                let s = self.dsp.sample(&mut self.dsp_regs, &mut self.ram);
+            if let Some(s) = self.dsp.cycle(&mut self.dsp_regs, &mut self.ram) {
                 self.samples.push(s);
             }
         }
@@ -181,9 +180,7 @@ impl Bus for Io {
         // Writes always reach RAM underneath, even where a register or the ROM is overlaid,
         // unless TEST bit 1 turns RAM writes off.
         if self.test & 0x02 != 0 {
-            let old = core::mem::replace(&mut self.ram[usize::from(addr)], v);
-            let at = (self.clock % u64::from(CLOCKS_PER_SAMPLE)) as u8;
-            self.dsp.write_log.push((at, addr, old));
+            self.ram[usize::from(addr)] = v;
         }
         match addr {
             0xF0 => self.test = v,

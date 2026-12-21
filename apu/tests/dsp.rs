@@ -24,8 +24,11 @@ fn rig(block: [u8; 9]) -> Apu {
     a
 }
 
+/// Key on the voices in `mask`: the S-DSP takes the request at the end of the sample it is made in, so one
+/// sample is run here and the test then sees the five silent samples that follow.
 fn key_on(a: &mut Apu, mask: u8) {
     a.io.dsp.kon_latch |= mask;
+    run(a, 1);
 }
 
 fn run(a: &mut Apu, n: usize) -> Vec<(i16, i16)> {
@@ -556,12 +559,14 @@ fn the_echo_calculation_matches_blarggs_vectors() {
         a.io.dsp_regs[0x6D] = 0xE0; // ESA
         a.io.dsp_regs[0x7D] = 1; // EDL
         a.io.dsp_regs[0x6C] = 0x00; // echo writes on
+        // The echo address registers are read near the end of a sample, so the first sample runs from
+        // address 0 and the vector starts at the second entry.
         for (i, w) in init.iter().enumerate() {
-            a.io.ram[0xE000 + i * 4..0xE000 + i * 4 + 2].copy_from_slice(&w.to_le_bytes());
+            a.io.ram[0xE004 + i * 4..0xE004 + i * 4 + 2].copy_from_slice(&w.to_le_bytes());
         }
-        run(&mut a, 9);
+        run(&mut a, 10);
         let got: Vec<i16> = (0..9)
-            .map(|i| i16::from_le_bytes([a.io.ram[0xE000 + i * 4], a.io.ram[0xE001 + i * 4]]))
+            .map(|i| i16::from_le_bytes([a.io.ram[0xE004 + i * 4], a.io.ram[0xE005 + i * 4]]))
             .collect();
         assert_eq!(&got, expected, "vector {n}");
     }
@@ -634,4 +639,33 @@ fn eight_negative_eights_overflow_the_interpolator_like_the_hardware() {
     key_on(&mut a, 1);
     let out = run(&mut a, 40);
     assert!(out[39].0 > 0, "{:?}", out[39]);
+}
+
+#[test]
+fn timing_can_be_changed_by_name_and_a_voice_read_follows_its_clock() {
+    use spc700_dsp::dsp::Timing;
+    let mut t = Timing::default();
+    assert!(t.set("gain.7f", 9));
+    assert!(t.set("stagger", 2));
+    assert!(t.set("voice_start", 1));
+    assert!(t.set("start_at", 3));
+    assert!(t.set("watch_from", 1));
+    assert!(!t.set("no such event", 1));
+    assert_eq!(t.start_at, 3);
+    assert_eq!(t.watch_from, 1);
+    // Reading GAIN late in the sample still gives the same direct level in the next one.
+    let mut a = rig(FLAT);
+    a.io.dsp.set_timing(t);
+    key_on(&mut a, 1);
+    run(&mut a, 20);
+    assert_eq!(a.io.dsp.voices[0].env, 0x7F0);
+}
+
+#[test]
+fn a_deserialised_dsp_rebuilds_its_schedule() {
+    let mut a = rig(FLAT);
+    a.io.dsp.set_timing(spc700_dsp::dsp::Timing::default());
+    key_on(&mut a, 1);
+    let out = run(&mut a, 30);
+    assert!(out.iter().any(|&s| s != (0, 0)));
 }

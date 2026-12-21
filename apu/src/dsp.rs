@@ -1,10 +1,14 @@
 //! The S-DSP: eight BRR voices with ADSR/GAIN envelopes, pitch modulation and noise, an 8-tap FIR
-//! echo unit, and the output mixer. One call to [`Dsp::sample`] makes one 32 kHz stereo sample
-//! (every 32 SPC700 clocks).
+//! echo unit, and the output mixer, stepped one SPC700 clock at a time.
 //!
-//! Behaviour follows the public hardware documentation (nocash's fullsnes, the SNESdev wiki);
-//! the Gaussian table below is the 512-entry hardware ROM contents listed there. The model is at
-//! sample granularity: each voice is processed in order within a sample *(verify V12)*.
+//! One output sample takes 32 clocks (32 kHz). Every register read and write the DSP makes happens at its own
+//! clock of those 32, and voice `n` runs `3 * n` clocks after voice 0, so the SPC700 sees the registers, RAM
+//! and results as they are at the moment it looks (the CPU's writes land between two DSP clocks). The clock
+//! at which each read or write happens is a table, [`Timing`], whose values come from blargg's `spc_dsp6`
+//! test ROM, used as an oracle (docs/verify.md V35 and following).
+//!
+//! Behaviour follows the public hardware documentation (nocash's fullsnes, the SNESdev wiki); the Gaussian
+//! table below is the 512-entry hardware ROM contents listed there.
 
 /// The hardware's interpolation table (512 entries, each group of four sums to 0x7FF..0x801).
 #[rustfmt::skip]
@@ -62,7 +66,251 @@ pub enum Mode {
     Release,
 }
 
+/// Everything the DSP does at one clock of the 32 in a sample. The first group belongs to a voice (it runs
+/// at the voice's own clock), the second is global. The order here is the order of events that share a clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Ev {
+    SrcnStart,
+    SrcnLoop,
+    DirStartLo,
+    DirStartHi,
+    DirLoopLo,
+    DirLoopHi,
+    Adsr0F,
+    Adsr070,
+    Adsr080,
+    PitchLo,
+    PitchHi,
+    Adsr1F,
+    AdsrE0,
+    Gain1F,
+    Gain60,
+    Gain7F,
+    Gain80,
+    Header,
+    SampleLo,
+    SampleHi,
+    Flg80,
+    Env,
+    Out,
+    VolL,
+    VolR,
+    Mix,
+    EndxClear,
+    EndxSet,
+    Outx,
+    Envx,
+    // Global events.
+    Counter,
+    Pmon,
+    Dir,
+    Eon,
+    Non,
+    KonClear,
+    Flg1F,
+    Koff,
+    Kon,
+    EchoReadL,
+    EchoReadR,
+    Fir,
+    Efb,
+    Flg20,
+    Edl,
+    Esa,
+    EchoWriteL,
+    EchoWriteR,
+    Output,
+}
+
+const VOICE_EVENTS: usize = Ev::Counter as usize;
+const EVENTS: usize = Ev::Output as usize + 1;
+
+/// The clock (0-31) of the sample at which each event happens: voice events are relative to the voice's start
+/// (voice `n` starts `stagger * n` clocks after voice 0, which starts at `voice_start`), global events are
+/// absolute.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Timing {
+    pub voice_start: u8,
+    pub stagger: u8,
+    /// The value of a voice's key-on countdown (5 down to 1) at whose envelope step the start address is taken.
+    pub start_at: u8,
+    /// The key-on countdown value (at the header read) from which a changed header is noticed.
+    pub watch_from: u8,
+    pub at: [u8; EVENTS],
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        use Ev::*;
+        let mut at = [0u8; EVENTS];
+        let set = |at: &mut [u8; EVENTS], evs: &[Ev], c: u8| {
+            for &e in evs {
+                at[e as usize] = c;
+            }
+        };
+        set(&mut at, &[SrcnStart, SrcnLoop], 0);
+        set(
+            &mut at,
+            &[
+                DirStartLo, DirStartHi, DirLoopLo, DirLoopHi, Adsr0F, Adsr070, Adsr080, PitchLo,
+            ],
+            1,
+        );
+        set(
+            &mut at,
+            &[
+                PitchHi, Adsr1F, AdsrE0, Gain1F, Gain60, Gain7F, Gain80, Header, SampleLo,
+                SampleHi, Flg80,
+            ],
+            2,
+        );
+        set(&mut at, &[Env], 3);
+        set(&mut at, &[Out], 4);
+        set(&mut at, &[VolL, VolR, Mix], 5);
+        set(&mut at, &[EndxClear, EndxSet], 6);
+        set(&mut at, &[Outx], 7);
+        set(&mut at, &[Envx], 8);
+        set(&mut at, &[Counter], 0);
+        set(&mut at, &[EchoReadL], 22);
+        set(&mut at, &[EchoReadR], 23);
+        set(&mut at, &[Fir], 25);
+        set(&mut at, &[Efb], 26);
+        set(&mut at, &[Pmon], 27);
+        set(&mut at, &[Dir, Eon, Non, Flg20], 28);
+        set(&mut at, &[KonClear, Edl, Esa, EchoWriteL], 29);
+        set(&mut at, &[Flg1F, Koff, Kon, EchoWriteR, Output], 30);
+        Timing {
+            voice_start: 0,
+            stagger: 3,
+            start_at: 2,
+            watch_from: 2,
+            at,
+        }
+    }
+}
+
+impl Timing {
+    /// Names of the events, in the order of [`Ev`], for tuning (`name=clock`).
+    pub const NAMES: [&'static str; EVENTS] = [
+        "srcn.start",
+        "srcn.loop",
+        "dir.start.lsb",
+        "dir.start.msb",
+        "dir.loop.lsb",
+        "dir.loop.msb",
+        "adsr0.0f",
+        "adsr0.70",
+        "adsr0.80",
+        "pitchl",
+        "pitchh",
+        "adsr1.1f",
+        "adsr1.e0",
+        "gain.1f",
+        "gain.60",
+        "gain.7f",
+        "gain.80",
+        "header",
+        "sample.lsb",
+        "sample.msb",
+        "flg.80",
+        "env",
+        "out",
+        "voll",
+        "volr",
+        "mix",
+        "endx.clear",
+        "endx.set",
+        "outx",
+        "envx",
+        "counter",
+        "pmon",
+        "dir",
+        "eon",
+        "non",
+        "kon.clear",
+        "flg.1f",
+        "koff",
+        "kon",
+        "echo.read.l",
+        "echo.read.r",
+        "fir",
+        "efb",
+        "flg.20",
+        "edl",
+        "esa",
+        "echo.write.l",
+        "echo.write.r",
+        "output",
+    ];
+
+    /// Set one event's clock by name (for experiments); false if there is no such event.
+    pub fn set(&mut self, name: &str, clock: u8) -> bool {
+        if name == "voice_start" {
+            self.voice_start = clock;
+            return true;
+        }
+        if name == "watch_from" {
+            self.watch_from = clock;
+            return true;
+        }
+        if name == "start_at" {
+            self.start_at = clock;
+            return true;
+        }
+        if name == "stagger" {
+            self.stagger = clock;
+            return true;
+        }
+        match Self::NAMES.iter().position(|&n| n == name) {
+            Some(i) => {
+                self.at[i] = clock;
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// What a voice has read of the registers and RAM so far (each field is read at its own clock).
 #[derive(Clone, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Latch {
+    srcn_start: u8,
+    srcn_loop: u8,
+    start: u16,
+    loop_: u16,
+    adsr0_0f: u8,
+    adsr0_70: u8,
+    adsr0_80: u8,
+    pitch: u16,
+    adsr1_1f: u8,
+    adsr1_e0: u8,
+    gain_1f: u8,
+    gain_60: u8,
+    gain_7f: u8,
+    gain_80: u8,
+    vol_l: i8,
+    vol_r: i8,
+    /// The sample being made: the output after the envelope.
+    out: i32,
+    left: i32,
+    right: i32,
+}
+
+impl Latch {
+    fn adsr0(&self) -> u8 {
+        self.adsr0_0f | self.adsr0_70 | self.adsr0_80
+    }
+    fn adsr1(&self) -> u8 {
+        self.adsr1_1f | self.adsr1_e0
+    }
+    fn gain(&self) -> u8 {
+        self.gain_1f | self.gain_60 | self.gain_80
+    }
+}
+
+#[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Voice {
     pub mode: Mode,
@@ -73,16 +321,59 @@ pub struct Voice {
     /// The level the last GAIN step would have given, stored or not and not clamped: the bent-line gain
     /// picks its step from it.
     pub hidden: i32,
-    /// Address of the current BRR block.
+    /// Address of the next BRR block to decode.
     pub addr: u16,
-    /// The 16 samples of the current block.
-    cur: [i16; 16],
-    /// Pitch counter: bits 15-12 pick the sample in the block, 11-4 the interpolation phase.
-    pub counter: u16,
-    /// The previous block's end/loop bits (acted on when the next block is needed).
-    end_flags: u8,
+    /// Address of the header of the block being decoded (read again every sample).
+    hdr_addr: u16,
+    /// The ring of 12 decoded samples (three groups of four).
+    ring: [i16; 12],
+    /// Samples decoded so far, and the position of the interpolator in the same count.
+    pub dec_end: u32,
+    pub pos: u32,
+    /// Interpolation phase: 12 bits.
+    pub frac: u16,
+    /// The group (0-3) of the block at `addr` to decode next.
+    dec_grp: u8,
+    /// The header of the block being decoded.
+    hdr: u8,
+    started: bool,
+    /// Keyed on, and the start address has not been taken yet.
+    loading: bool,
+    /// The sample count at which an end-without-loop block stops the voice.
+    stop_at: u32,
+    endx_set: bool,
+    endx_clear: bool,
     /// This voice's last output (15-bit, after the envelope), for pitch modulation.
     pub out: i32,
+    silent: bool,
+    lat: Latch,
+}
+
+impl Default for Voice {
+    fn default() -> Self {
+        Voice {
+            mode: Mode::Release,
+            env: 0,
+            kon_delay: 0,
+            hidden: 0,
+            addr: 0,
+            hdr_addr: 0,
+            ring: [0; 12],
+            dec_end: 0,
+            pos: 0,
+            frac: 0,
+            dec_grp: 0,
+            hdr: 0,
+            started: false,
+            loading: false,
+            stop_at: u32::MAX,
+            endx_set: false,
+            endx_clear: false,
+            out: 0,
+            silent: false,
+            lat: Latch::default(),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -96,16 +387,36 @@ pub struct Dsp {
     pub kon_latch: u8,
     /// Samples made so far (KON and KOFF are polled every other one).
     samples: u64,
+    /// The clock within the sample (0-31).
+    phase: u8,
     /// Position in the echo buffer, in 4-byte entries.
     echo_idx: u16,
     echo_len: u16,
     /// The FIR history: eight 15-bit samples per channel.
     fir: [[i16; 8]; 2],
     fir_pos: usize,
-    /// RAM writes the SPC700 made since the last sample: (cycle in the sample, address, old value), so a
-    /// voice can read RAM as it was at its own slot in the sample.
+    fir_out: [i32; 2],
+    echo_addr: u16,
+    echo_out: [u16; 2],
+    /// The sample being made: voices add into these as they finish.
+    mix: [i32; 2],
+    echo_in: [i32; 2],
+    out: (i16, i16),
+    // Global registers as read at their clocks.
+    l_pmon: u8,
+    l_dir: u8,
+    l_eon: u8,
+    l_non: u8,
+    l_kon: u8,
+    l_koff: u8,
+    l_flg_1f: u8,
+    l_flg_20: u8,
+    l_efb: i32,
+    l_esa: u8,
     #[cfg_attr(feature = "serde", serde(skip))]
-    pub write_log: Vec<(u8, u16, u8)>,
+    pub timing: Timing,
+    #[cfg_attr(feature = "serde", serde(skip))]
+    sched: Vec<Vec<(Ev, u8)>>,
 }
 
 impl Default for Dsp {
@@ -118,35 +429,70 @@ fn clamp16(v: i32) -> i32 {
     v.clamp(-0x8000, 0x7FFF)
 }
 
-fn rd16(ram: &[u8], a: u16) -> u16 {
-    u16::from(ram[usize::from(a)]) | u16::from(ram[usize::from(a.wrapping_add(1))]) << 8
+fn rd(ram: &[u8], a: u16) -> u8 {
+    ram[usize::from(a)]
 }
 
 impl Dsp {
     pub fn new() -> Self {
-        Dsp {
+        let mut d = Dsp {
             voices: Default::default(),
             counter: 0,
             noise: 0x4000,
             kon_latch: 0,
             samples: 0,
+            phase: 0,
             echo_idx: 0,
             echo_len: 0,
             fir: [[0; 8]; 2],
             fir_pos: 0,
-            write_log: Vec::new(),
-        }
+            fir_out: [0; 2],
+            echo_addr: 0,
+            echo_out: [0; 2],
+            mix: [0; 2],
+            echo_in: [0; 2],
+            out: (0, 0),
+            l_pmon: 0,
+            l_dir: 0,
+            l_eon: 0,
+            l_non: 0,
+            l_kon: 0,
+            l_koff: 0,
+            l_flg_1f: 0,
+            l_flg_20: 0,
+            l_efb: 0,
+            l_esa: 0,
+            timing: Timing::default(),
+            sched: Vec::new(),
+        };
+        d.rebuild_schedule();
+        d
     }
 
-    /// RAM byte `addr` as it was `t` cycles into this sample's 32 (writes made later are undone).
-    fn ram_at(&self, ram: &[u8], addr: u16, t: u32) -> u8 {
-        let mut v = ram[usize::from(addr)];
-        for &(off, a, old) in self.write_log.iter().rev() {
-            if a == addr && u32::from(off) > t {
-                v = old;
+    /// Use another timing table (for experiments with the test ROM).
+    pub fn set_timing(&mut self, t: Timing) {
+        self.timing = t;
+        self.rebuild_schedule();
+    }
+
+    fn rebuild_schedule(&mut self) {
+        let mut s: Vec<Vec<(Ev, u8)>> = vec![Vec::new(); 32];
+        // Global events first, then voices in order, each in the order of `Ev`: events that share a clock run
+        // in that order.
+        for e in VOICE_EVENTS..EVENTS {
+            let ev = ALL_EVENTS[e];
+            s[usize::from(self.timing.at[e] & 31)].push((ev, 0));
+        }
+        for n in 0..8u8 {
+            for (e, &ev) in ALL_EVENTS.iter().enumerate().take(VOICE_EVENTS) {
+                let c = (u32::from(self.timing.voice_start)
+                    + u32::from(self.timing.stagger) * u32::from(n)
+                    + u32::from(self.timing.at[e]))
+                    & 31;
+                s[c as usize].push((ev, n));
             }
         }
-        v
+        self.sched = s;
     }
 
     /// Does the rate `rate` (0-31) fire on this sample?
@@ -155,21 +501,309 @@ impl Dsp {
         r != 0 && (self.counter + RATE_OFFSET[r]).is_multiple_of(RATE_PERIOD[r])
     }
 
-    /// Decode the 16 samples of the BRR block at `addr`, whose predictor starts from the last two samples
-    /// `p1` (newest) and `p2` of the block before it.
-    fn decode16(ram: &[u8], addr: u16, mut p1: i32, mut p2: i32) -> [i16; 16] {
-        let header = ram[usize::from(addr)];
+    /// Run one sample (32 clocks) and return it.
+    pub fn sample(&mut self, regs: &mut [u8; 128], ram: &mut [u8]) -> (i16, i16) {
+        loop {
+            if let Some(s) = self.cycle(regs, ram) {
+                return s;
+            }
+        }
+    }
+
+    /// Run one clock. Returns the sample at the end of the 32nd.
+    pub fn cycle(&mut self, regs: &mut [u8; 128], ram: &mut [u8]) -> Option<(i16, i16)> {
+        if self.sched.is_empty() {
+            self.rebuild_schedule();
+        }
+        let p = usize::from(self.phase);
+        let mut i = 0;
+        while i < self.sched[p].len() {
+            let (ev, n) = self.sched[p][i];
+            self.run(ev, usize::from(n), regs, ram);
+            i += 1;
+        }
+        self.phase = (self.phase + 1) & 31;
+        if self.phase == 0 {
+            self.samples += 1;
+            Some(self.out)
+        } else {
+            None
+        }
+    }
+
+    fn run(&mut self, ev: Ev, n: usize, regs: &mut [u8; 128], ram: &mut [u8]) {
+        let base = n * 16;
+        let bit = 1u8 << (n & 7);
+        match ev {
+            Ev::SrcnStart => self.voices[n].lat.srcn_start = regs[base + 4],
+            Ev::SrcnLoop => self.voices[n].lat.srcn_loop = regs[base + 4],
+            Ev::DirStartLo | Ev::DirStartHi | Ev::DirLoopLo | Ev::DirLoopHi => {
+                let v = &mut self.voices[n];
+                let (srcn, off) = match ev {
+                    Ev::DirStartLo => (v.lat.srcn_start, 0),
+                    Ev::DirStartHi => (v.lat.srcn_start, 1),
+                    Ev::DirLoopLo => (v.lat.srcn_loop, 2),
+                    _ => (v.lat.srcn_loop, 3),
+                };
+                let a = (u16::from(self.l_dir) << 8)
+                    .wrapping_add(u16::from(srcn) << 2)
+                    .wrapping_add(off);
+                let b = u16::from(rd(ram, a));
+                match ev {
+                    Ev::DirStartLo => v.lat.start = v.lat.start & 0xFF00 | b,
+                    Ev::DirStartHi => v.lat.start = v.lat.start & 0x00FF | b << 8,
+                    Ev::DirLoopLo => v.lat.loop_ = v.lat.loop_ & 0xFF00 | b,
+                    _ => v.lat.loop_ = v.lat.loop_ & 0x00FF | b << 8,
+                }
+            }
+            Ev::Adsr0F => self.voices[n].lat.adsr0_0f = regs[base + 5] & 0x0F,
+            Ev::Adsr070 => self.voices[n].lat.adsr0_70 = regs[base + 5] & 0x70,
+            Ev::Adsr080 => self.voices[n].lat.adsr0_80 = regs[base + 5] & 0x80,
+            Ev::PitchLo => {
+                let l = &mut self.voices[n].lat;
+                l.pitch = l.pitch & 0x3F00 | u16::from(regs[base + 2]);
+            }
+            Ev::PitchHi => {
+                let l = &mut self.voices[n].lat;
+                l.pitch = l.pitch & 0x00FF | u16::from(regs[base + 3] & 0x3F) << 8;
+            }
+            Ev::Adsr1F => self.voices[n].lat.adsr1_1f = regs[base + 6] & 0x1F,
+            Ev::AdsrE0 => self.voices[n].lat.adsr1_e0 = regs[base + 6] & 0xE0,
+            Ev::Gain1F => self.voices[n].lat.gain_1f = regs[base + 7] & 0x1F,
+            Ev::Gain60 => self.voices[n].lat.gain_60 = regs[base + 7] & 0x60,
+            Ev::Gain7F => self.voices[n].lat.gain_7f = regs[base + 7] & 0x7F,
+            Ev::Gain80 => self.voices[n].lat.gain_80 = regs[base + 7] & 0x80,
+            Ev::Header => self.watch_header(n, ram),
+            Ev::SampleLo => {}
+            Ev::SampleHi => self.decode_group(n, ram),
+            Ev::Flg80 => {
+                if regs[0x6C] & 0x80 != 0 {
+                    let v = &mut self.voices[n];
+                    v.mode = Mode::Release;
+                    v.env = 0;
+                }
+            }
+            Ev::Env => self.step_env(n),
+            Ev::Out => self.step_out(n),
+            Ev::VolL => self.voices[n].lat.vol_l = regs[base] as i8,
+            Ev::VolR => self.voices[n].lat.vol_r = regs[base + 1] as i8,
+            Ev::Mix => {
+                let v = &mut self.voices[n];
+                let out = v.lat.out;
+                let (l, r) = (
+                    (out * i32::from(v.lat.vol_l)) >> 6,
+                    (out * i32::from(v.lat.vol_r)) >> 6,
+                );
+                v.lat.left = l;
+                v.lat.right = r;
+                self.mix[0] = clamp16(self.mix[0] + l);
+                self.mix[1] = clamp16(self.mix[1] + r);
+                if self.l_eon & bit != 0 {
+                    self.echo_in[0] = clamp16(self.echo_in[0] + l);
+                    self.echo_in[1] = clamp16(self.echo_in[1] + r);
+                }
+            }
+            Ev::EndxClear => {
+                if self.voices[n].endx_clear {
+                    self.voices[n].endx_clear = false;
+                    regs[0x7C] &= !bit;
+                }
+            }
+            Ev::EndxSet => {
+                if self.voices[n].endx_set {
+                    self.voices[n].endx_set = false;
+                    regs[0x7C] |= bit;
+                }
+            }
+            Ev::Outx => regs[base + 9] = (self.voices[n].lat.out >> 7) as u8,
+            Ev::Envx => regs[base + 8] = (self.voices[n].env >> 4) as u8,
+
+            Ev::Counter => {
+                self.counter = if self.counter == 0 {
+                    0x77FF
+                } else {
+                    self.counter - 1
+                };
+            }
+            Ev::Pmon => self.l_pmon = regs[0x2D],
+            Ev::Dir => self.l_dir = regs[0x5D],
+            Ev::Eon => self.l_eon = regs[0x4D],
+            Ev::Non => self.l_non = regs[0x3D],
+            Ev::KonClear => {}
+            Ev::Flg1F => {
+                self.l_flg_1f = regs[0x6C] & 0x1F;
+                if self.rate_hits(self.l_flg_1f) {
+                    let n = self.noise;
+                    self.noise = (n >> 1 & 0x3FFF) | ((n ^ n >> 1) & 1) << 14;
+                }
+            }
+            Ev::Koff => self.l_koff = regs[0x5C],
+            Ev::Kon => {
+                let poll = self.samples & 1 == 0;
+                self.l_kon = if poll {
+                    core::mem::take(&mut self.kon_latch)
+                } else {
+                    0
+                };
+                for i in 0..8 {
+                    let b = 1u8 << i;
+                    if self.l_koff & b != 0 {
+                        self.voices[i].mode = Mode::Release;
+                    }
+                    if self.l_kon & b != 0 {
+                        Self::key_on(&mut self.voices[i], ram);
+                    }
+                }
+            }
+            Ev::EchoReadL | Ev::EchoReadR => {
+                let ch = usize::from(ev == Ev::EchoReadR);
+                if ch == 0 {
+                    self.echo_addr =
+                        (u16::from(self.l_esa) << 8).wrapping_add(self.echo_idx.wrapping_mul(4));
+                }
+                let a = self.echo_addr.wrapping_add(ch as u16 * 2);
+                let word =
+                    (u16::from(rd(ram, a)) | u16::from(rd(ram, a.wrapping_add(1))) << 8) as i16;
+                self.fir[ch][self.fir_pos & 7] = word >> 1;
+            }
+            Ev::Fir => {
+                for ch in 0..2 {
+                    let mut sum = 0i32;
+                    for k in 0..8 {
+                        let c = i32::from(regs[0x0F + k * 0x10] as i8);
+                        let s = i32::from(self.fir[ch][(self.fir_pos + 1 + k) & 7]);
+                        let t = (s * c) >> 6;
+                        sum = if k < 7 {
+                            i32::from((sum + t) as i16)
+                        } else {
+                            clamp16(sum + t)
+                        };
+                    }
+                    // The filter's output has no bit 0: blargg's `spc_dsp6` echo-calc vectors need it, for
+                    // example a sum of 1 with EFB = -128 writes 0, not -2 *(verify, V29)*.
+                    self.fir_out[ch] = sum & !1;
+                }
+                self.fir_pos = self.fir_pos.wrapping_add(1);
+            }
+            Ev::Efb => self.l_efb = i32::from(regs[0x0D] as i8),
+            Ev::Flg20 => self.l_flg_20 = regs[0x6C] & 0x20,
+            Ev::Edl => {
+                // The length is read when the offset is 0, so a new EDL takes effect when the buffer wraps
+                // (blargg's `spc_dsp6` Echo/edl_changes; AccuracySNES E9.13 depends on where the offset is, V30).
+                for ch in 0..2 {
+                    self.echo_out[ch] =
+                        clamp16(self.echo_in[ch] + ((self.fir_out[ch] * self.l_efb) >> 7)) as u16
+                            & 0xFFFE;
+                }
+                if self.echo_idx == 0 {
+                    self.echo_len = u16::from(regs[0x7D] & 15) << 9;
+                }
+                self.echo_idx += 1;
+                if self.echo_idx >= self.echo_len {
+                    self.echo_idx = 0;
+                }
+            }
+            Ev::Esa => self.l_esa = regs[0x6D],
+            Ev::EchoWriteL | Ev::EchoWriteR => {
+                let ch = usize::from(ev == Ev::EchoWriteR);
+                if self.l_flg_20 == 0 {
+                    let a = self.echo_addr.wrapping_add(ch as u16 * 2);
+                    ram[usize::from(a)] = self.echo_out[ch] as u8;
+                    ram[usize::from(a.wrapping_add(1))] = (self.echo_out[ch] >> 8) as u8;
+                }
+            }
+            Ev::Output => {
+                let mvol = [i32::from(regs[0x0C] as i8), i32::from(regs[0x1C] as i8)];
+                let evol = [i32::from(regs[0x2C] as i8), i32::from(regs[0x3C] as i8)];
+                let mut out = [0i16; 2];
+                for (ch, o) in out.iter_mut().enumerate() {
+                    let m = clamp16((self.mix[ch] * mvol[ch]) >> 7);
+                    let s = clamp16(m + ((self.fir_out[ch] * evol[ch]) >> 7));
+                    *o = if regs[0x6C] & 0x40 != 0 { 0 } else { s as i16 };
+                }
+                self.out = (out[0], out[1]);
+                self.mix = [0; 2];
+                self.echo_in = [0; 2];
+            }
+        }
+    }
+
+    fn key_on(v: &mut Voice, ram: &[u8]) {
+        v.kon_delay = 5;
+        v.env = 0;
+        v.hidden = 0;
+        v.mode = Mode::Attack;
+        v.frac = 0;
+        v.pos = 0;
+        v.dec_end = 0;
+        v.dec_grp = 0;
+        v.ring = [0; 12];
+        v.out = 0;
+        // The flags the first block has now: a header that changes to "end, no loop" later is noticed.
+        v.hdr_addr = v.lat.start;
+        v.hdr = rd(ram, v.hdr_addr);
+        v.started = true;
+        v.loading = true;
+        v.stop_at = u32::MAX;
+        v.endx_clear = true;
+        v.endx_set = false;
+    }
+
+    /// The header of the block being decoded is read again every sample, so one changed underneath the voice
+    /// (even for a single sample) is noticed: it ends the voice at once if it became "end, no loop".
+    fn watch_header(&mut self, n: usize, ram: &[u8]) {
+        let v = &mut self.voices[n];
+        if !v.started || v.kon_delay > self.timing.watch_from {
+            return;
+        }
+        let h = rd(ram, v.hdr_addr);
+        if h & 3 == 1 && v.hdr & 3 != 1 {
+            v.mode = Mode::Release;
+            v.env = 0;
+        }
+        v.hdr = h;
+        if h & 1 != 0 {
+            v.endx_set = true;
+        }
+    }
+
+    /// Decode one group of four samples, if the interpolator will need it soon.
+    fn decode_group(&mut self, n: usize, ram: &[u8]) {
+        let v = &mut self.voices[n];
+        if v.loading || v.dec_end >= (v.pos & !3) + 8 || v.dec_end >= v.stop_at {
+            return;
+        }
+        if v.dec_grp == 0 {
+            v.hdr_addr = v.addr;
+            v.hdr = rd(ram, v.addr);
+            v.started = true;
+            if v.hdr & 1 != 0 {
+                v.endx_set = true;
+            }
+        }
+        let header = v.hdr;
         let shift = header >> 4;
         let filter = header >> 2 & 3;
-        let mut out = [0i16; 16];
-        for (i, slot) in out.iter_mut().enumerate() {
-            let byte = ram[usize::from(addr.wrapping_add(1 + (i as u16 >> 1)))];
+        let de = v.dec_end;
+        let slot = move |k: u32| (de.wrapping_add(k) % 12) as usize;
+        let mut p1 = i32::from(v.ring[slot(11)]);
+        let mut p2 = i32::from(v.ring[slot(10)]);
+        if v.dec_end == 0 {
+            p1 = 0;
+            p2 = 0;
+        }
+        for i in 0..4u32 {
+            let byte = rd(
+                ram,
+                v.addr
+                    .wrapping_add(1 + u16::from(v.dec_grp) * 2 + (i as u16 >> 1)),
+            );
             let nib = if i & 1 == 0 { byte >> 4 } else { byte & 15 };
-            let n = i32::from((nib as i8) << 4 >> 4);
+            let n4 = i32::from((nib as i8) << 4 >> 4);
             let mut s = if shift <= 12 {
-                (n << shift) >> 1
+                (n4 << shift) >> 1
             } else {
-                ((n >> 3) << 12) >> 1
+                ((n4 >> 3) << 12) >> 1
             };
             s += match filter {
                 0 => 0,
@@ -179,300 +813,102 @@ impl Dsp {
             };
             // Clamp to 16 bits, then wrap to 15 (the hardware keeps 15-bit samples).
             let s = (clamp16(s) as i16).wrapping_mul(2) >> 1;
-            *slot = s;
+            let k = slot(i);
+            v.ring[k] = s;
             p2 = p1;
             p1 = i32::from(s);
         }
-        out
-    }
-
-    /// Decode the BRR block at `v.addr` into `v.cur`.
-    fn decode_block(v: &mut Voice, ram: &[u8], header: u8, endx: &mut u8, bit: u8) {
-        v.end_flags = header & 3;
-        if header & 1 != 0 {
-            *endx |= bit;
-        }
-        v.cur = Self::decode16(ram, v.addr, i32::from(v.cur[15]), i32::from(v.cur[14]));
-    }
-
-    /// The first three samples of the block that follows the current one, which the interpolator reads
-    /// while the pitch counter is in the last three positions of this block. Nothing is changed: the
-    /// block is really started (ENDX, loop, release) when the counter gets there.
-    fn lookahead(v: &Voice, ram: &[u8], dir: u8, srcn: u8) -> [i16; 3] {
-        let addr = if v.end_flags & 1 != 0 {
-            if v.end_flags == 1 {
-                return [0; 3]; // the voice is released at the end of this block
-            }
-            rd16(
-                ram,
-                (u16::from(dir) << 8 | u16::from(srcn) << 2).wrapping_add(2),
-            )
-        } else {
-            v.addr.wrapping_add(9)
-        };
-        let b = Self::decode16(ram, addr, i32::from(v.cur[15]), i32::from(v.cur[14]));
-        [b[0], b[1], b[2]]
-    }
-
-    fn key_on(v: &mut Voice, ram: &[u8], dir: u8, srcn: u8, endx: &mut u8, bit: u8) {
-        v.kon_delay = 5;
-        v.env = 0;
-        v.hidden = 0;
-        v.mode = Mode::Attack;
-        v.counter = 0;
-        v.out = 0;
-        v.cur = [0; 16];
-        v.addr = rd16(ram, u16::from(dir) << 8 | u16::from(srcn) << 2);
-        *endx &= !bit;
-        // The flags the block had when the voice was keyed on: a header that changes to "end, no loop" later is noticed.
-        v.end_flags = ram[usize::from(v.addr)] & 3;
-    }
-
-    /// Run one sample. `regs` is the 128-byte register file (ENVX/OUTX/ENDX are written back).
-    pub fn sample(&mut self, regs: &mut [u8; 128], ram: &mut [u8]) -> (i16, i16) {
-        self.counter = if self.counter == 0 {
-            0x77FF
-        } else {
-            self.counter - 1
-        };
-        let flg = regs[0x6C];
-        let dir = regs[0x5D];
-        let poll = self.samples & 1 == 0;
-        self.samples += 1;
-        let kon = if poll {
-            core::mem::take(&mut self.kon_latch)
-        } else {
-            0
-        };
-        let koff = regs[0x5C];
-        let pmon = regs[0x2D];
-        let non = regs[0x3D];
-        let eon = regs[0x4D];
-
-        // Noise generator.
-        if self.rate_hits(flg & 0x1F) {
-            let n = self.noise;
-            self.noise = (n >> 1 & 0x3FFF) | ((n ^ n >> 1) & 1) << 14;
-        }
-
-        let (mut mix_l, mut mix_r) = (0i32, 0i32);
-        let (mut echo_l, mut echo_r) = (0i32, 0i32);
-        let mut prev_out = 0i32;
-        let mut endx = regs[0x7C];
-
-        for n in 0..8usize {
-            let bit = 1u8 << n;
-            let base = n * 16;
-            let mut v = core::mem::take(&mut self.voices[n]);
-
-            if flg & 0x80 != 0 || koff & bit != 0 {
-                v.mode = Mode::Release;
-                if flg & 0x80 != 0 {
-                    v.env = 0;
-                }
-            }
-            if kon & bit != 0 {
-                Self::key_on(&mut v, ram, dir, regs[base + 4], &mut endx, bit);
-            }
-
-            let mut out = 0i32;
-            if v.kon_delay > 0 {
-                v.kon_delay -= 1;
-                if v.kon_delay <= 1 {
-                    let header = self.ram_at(ram, v.addr, self.hdr_time(n));
-                    Self::watch_header(&mut v, header);
-                }
-                if v.kon_delay == 0 {
-                    let header = self.ram_at(ram, v.addr, self.hdr_time(n));
-                    Self::watch_header(&mut v, header);
-                    Self::decode_block(&mut v, ram, header, &mut endx, bit);
-                    if regs[base + 5] & 0x80 == 0 {
-                        self.envelope(&mut v, regs, base);
-                    }
+        v.dec_end += 4;
+        v.dec_grp += 1;
+        if v.dec_grp == 4 {
+            v.dec_grp = 0;
+            if header & 1 != 0 {
+                v.addr = v.lat.loop_;
+                if header & 3 == 1 {
+                    v.stop_at = v.dec_end;
                 }
             } else {
-                // The flags of the block being played are read again every sample, so a header changed
-                // underneath the voice (even for one sample) is noticed. *(verify)*
-                let header = self.ram_at(ram, v.addr, self.hdr_time(n));
-                Self::watch_header(&mut v, header);
-                v.end_flags = header & 3;
-                if header & 1 != 0 {
-                    endx |= bit;
-                }
-                self.envelope(&mut v, regs, base);
-
-                // Interpolate (or take the noise level).
-                let pos = usize::from(v.counter >> 12);
-                let raw = if non & bit != 0 {
-                    i32::from((self.noise << 1) as i16 >> 1)
-                } else {
-                    // The four samples interpolated are the ones at `pos` to `pos + 3` of the stream (hardware
-                    // decodes ahead, so the first output after a key-on already hears the block's start).
-                    let ahead = if pos >= 13 {
-                        Self::lookahead(&v, ram, dir, regs[base + 4])
-                    } else {
-                        [0; 3]
-                    };
-                    let at = |j: isize| -> i32 {
-                        let k = (pos as isize + 3 + j) as usize;
-                        i32::from(if k < 16 { v.cur[k] } else { ahead[k - 16] })
-                    };
-                    let i = usize::from(v.counter >> 4 & 0xFF);
-                    let g = |x: usize| i32::from(GAUSS[x]);
-                    let mut s = (g(0xFF - i) * at(-3)) >> 10;
-                    s += (g(0x1FF - i) * at(-2)) >> 10;
-                    s += (g(0x100 + i) * at(-1)) >> 10;
-                    s = i32::from(s as i16);
-                    s += (g(i) * at(0)) >> 10;
-                    clamp16(s) >> 1
-                };
-                out = (raw * v.env) >> 11;
-
-                // Advance the pitch counter.
-                let mut step =
-                    i32::from(u16::from(regs[base + 2]) | u16::from(regs[base + 3] & 0x3F) << 8);
-                if n > 0 && pmon & bit != 0 {
-                    step = (step * ((prev_out >> 4) + 0x400)) >> 10;
-                }
-                let next = u32::from(v.counter) + step as u32;
-                v.counter = next as u16;
-                if next > 0xFFFF {
-                    let a = Self::next_addr(&v, ram, dir, regs[base + 4]);
-                    let header = self.ram_at(ram, a, self.hdr_time(n));
-                    Self::next_block(&mut v, ram, dir, regs[base + 4], header, &mut endx, bit);
-                }
+                v.addr = v.addr.wrapping_add(9);
             }
-
-            v.out = out;
-            prev_out = out;
-            regs[base + 8] = (v.env >> 4) as u8;
-            // OUTX is the top eight bits of the 15-bit sample after the envelope (fullsnes).
-            regs[base + 9] = (out >> 7) as u8;
-
-            let vl = i32::from(regs[base] as i8);
-            let vr = i32::from(regs[base + 1] as i8);
-            let (l, r) = ((out * vl) >> 6, (out * vr) >> 6);
-            mix_l = clamp16(mix_l + l);
-            mix_r = clamp16(mix_r + r);
-            if eon & bit != 0 {
-                echo_l = clamp16(echo_l + l);
-                echo_r = clamp16(echo_r + r);
-            }
-            self.voices[n] = v;
-        }
-        regs[0x7C] = endx;
-
-        // Echo: read the oldest entry, filter, mix, feed back, write.
-        let esa = u16::from(regs[0x6D]) << 8;
-        let addr = esa.wrapping_add(self.echo_idx.wrapping_mul(4));
-        let mut fir_out = [0i32; 2];
-        for ch in 0..2 {
-            let word = rd16(ram, addr.wrapping_add(ch as u16 * 2)) as i16;
-            self.fir[ch][self.fir_pos & 7] = word >> 1;
-            let mut sum = 0i32;
-            for k in 0..8 {
-                let c = i32::from(regs[0x0F + k * 0x10] as i8);
-                let s = i32::from(self.fir[ch][(self.fir_pos + 1 + k) & 7]);
-                let t = (s * c) >> 6;
-                sum = if k < 7 {
-                    i32::from((sum + t) as i16)
-                } else {
-                    clamp16(sum + t)
-                };
-            }
-            // The filter's output has no bit 0: blargg's `spc_dsp6` echo-calc vectors need it, for
-            // example a sum of 1 with EFB = -128 writes 0, not -2 *(verify, V29)*.
-            fir_out[ch] = sum & !1;
-        }
-        self.fir_pos = self.fir_pos.wrapping_add(1);
-        let efb = i32::from(regs[0x0D] as i8);
-        let echo_in = [echo_l, echo_r];
-        if flg & 0x20 == 0 {
-            for ch in 0..2 {
-                let v = clamp16(echo_in[ch] + ((fir_out[ch] * efb) >> 7)) as u16 & 0xFFFE;
-                let a = addr.wrapping_add(ch as u16 * 2);
-                ram[usize::from(a)] = v as u8;
-                ram[usize::from(a.wrapping_add(1))] = (v >> 8) as u8;
-            }
-        }
-        // The length is read when the offset is 0, so a new EDL takes effect when the buffer wraps
-        // (blargg's `spc_dsp6` Echo/edl_changes; AccuracySNES E9.13 depends on where the offset is, V30).
-        if self.echo_idx == 0 {
-            self.echo_len = u16::from(regs[0x7D] & 15) << 9;
-        }
-        self.echo_idx += 1;
-        if self.echo_idx >= self.echo_len {
-            self.echo_idx = 0;
-        }
-
-        // Output mixer.
-        let mvol = [i32::from(regs[0x0C] as i8), i32::from(regs[0x1C] as i8)];
-        let evol = [i32::from(regs[0x2C] as i8), i32::from(regs[0x3C] as i8)];
-        let mut out = [0i16; 2];
-        for (ch, mix) in [mix_l, mix_r].into_iter().enumerate() {
-            let m = clamp16((mix * mvol[ch]) >> 7);
-            let s = clamp16(m + ((fir_out[ch] * evol[ch]) >> 7));
-            out[ch] = if flg & 0x40 != 0 { 0 } else { s as i16 };
-        }
-        self.write_log.clear();
-        (out[0], out[1])
-    }
-
-    /// Move to the next BRR block: loop or continue.
-    /// A header that has become "end, no loop" since the block was started ends the voice at once (the CPU wrote it
-    /// underneath the voice; spc_dsp6 `KON/BRR header.03 read times`). *(verify)*
-    fn watch_header(v: &mut Voice, header: u8) {
-        if header & 3 == 1 && v.end_flags != 1 {
-            v.mode = Mode::Release;
-            v.env = 0;
         }
     }
 
-    /// The address of the block after the current one (the loop point after an end flag).
-    fn next_addr(v: &Voice, ram: &[u8], dir: u8, srcn: u8) -> u16 {
-        if v.end_flags & 1 != 0 {
-            rd16(
-                ram,
-                (u16::from(dir) << 8 | u16::from(srcn) << 2).wrapping_add(2),
-            )
+    /// The envelope step, or the silent samples after a key-on.
+    fn step_env(&mut self, n: usize) {
+        let mut v = core::mem::take(&mut self.voices[n]);
+        v.silent = false;
+        if v.kon_delay > 0 {
+            if v.loading && v.kon_delay <= self.timing.start_at {
+                v.loading = false;
+                v.addr = v.lat.start;
+                v.hdr_addr = v.addr;
+            }
+            v.kon_delay -= 1;
+            v.silent = true;
+            if v.kon_delay == 0 && v.lat.adsr0_80 == 0 {
+                self.envelope(&mut v);
+            }
         } else {
-            v.addr.wrapping_add(9)
+            self.envelope(&mut v);
         }
+        self.voices[n] = v;
     }
 
-    /// Cycle within the sample at which a voice reads a BRR header, as far as spc_dsp6 can tell (any of 20-31 fits). *(verify)*
-    fn hdr_time(&self, _n: usize) -> u32 {
-        24
-    }
+    /// Interpolate this voice's sample, apply the envelope, and move the pitch counter on.
+    fn step_out(&mut self, n: usize) {
+        let prev_out = if n > 0 { self.voices[n - 1].out } else { 0 };
+        let non = self.l_non & (1 << n) != 0;
+        let pmon = self.l_pmon & (1 << n) != 0;
+        let noise = self.noise;
+        let v = &mut self.voices[n];
+        let mut out = 0i32;
+        if !v.silent {
+            let raw = if non {
+                i32::from((noise << 1) as i16 >> 1)
+            } else {
+                // The four samples interpolated are the ones at `pos` to `pos + 3` of the stream (hardware
+                // decodes ahead, so the first output after a key-on already hears the block's start).
+                let at = |j: isize| -> i32 {
+                    let k = (v.pos as isize + 3 + j) as u32;
+                    if k < v.dec_end {
+                        i32::from(v.ring[(k % 12) as usize])
+                    } else {
+                        0
+                    }
+                };
+                let i = usize::from(v.frac >> 4 & 0xFF);
+                let g = |x: usize| i32::from(GAUSS[x]);
+                let mut s = (g(0xFF - i) * at(-3)) >> 10;
+                s += (g(0x1FF - i) * at(-2)) >> 10;
+                s += (g(0x100 + i) * at(-1)) >> 10;
+                s = i32::from(s as i16);
+                s += (g(i) * at(0)) >> 10;
+                clamp16(s) >> 1
+            };
+            out = (raw * v.env) >> 11;
 
-    fn next_block(
-        v: &mut Voice,
-        ram: &[u8],
-        dir: u8,
-        srcn: u8,
-        header: u8,
-        endx: &mut u8,
-        bit: u8,
-    ) {
-        if v.end_flags & 1 != 0 {
-            v.addr = rd16(
-                ram,
-                (u16::from(dir) << 8 | u16::from(srcn) << 2).wrapping_add(2),
-            );
-            if v.end_flags == 1 {
+            // Advance the pitch counter.
+            let mut step = i32::from(v.lat.pitch);
+            if n > 0 && pmon {
+                step = (step * ((prev_out >> 4) + 0x400)) >> 10;
+            }
+            let acc = u32::from(v.frac) + step as u32;
+            v.frac = (acc & 0xFFF) as u16;
+            v.pos += acc >> 12;
+            if v.pos >= v.stop_at {
                 v.mode = Mode::Release;
                 v.env = 0;
+                v.stop_at = u32::MAX;
             }
-        } else {
-            v.addr = v.addr.wrapping_add(9);
         }
-        Self::decode_block(v, ram, header, endx, bit);
+        v.out = out;
+        v.lat.out = out;
     }
 
-    fn envelope(&self, v: &mut Voice, regs: &[u8; 128], base: usize) {
-        let adsr1 = regs[base + 5];
-        let adsr2 = regs[base + 6];
-        let gain = regs[base + 7];
+    fn envelope(&self, v: &mut Voice) {
+        let adsr1 = v.lat.adsr0();
+        let adsr2 = v.lat.adsr1();
+        let gain = v.lat.gain();
         if v.mode == Mode::Release {
             v.env = (v.env - 8).max(0);
             return;
@@ -512,7 +948,7 @@ impl Dsp {
             // exactly on these edges, for example $7DF + $20 and $7F7 + 8, and the expected letters of
             // the sustain probes only fit `gain >> 5`).
             let (next, hit) = if gain & 0x80 == 0 {
-                (i32::from(gain & 0x7F) << 4, true)
+                (i32::from(v.lat.gain_7f) << 4, true)
             } else {
                 let step = match gain >> 5 & 3 {
                     0 => -32,
@@ -541,3 +977,55 @@ impl Dsp {
         }
     }
 }
+
+const ALL_EVENTS: [Ev; EVENTS] = [
+    Ev::SrcnStart,
+    Ev::SrcnLoop,
+    Ev::DirStartLo,
+    Ev::DirStartHi,
+    Ev::DirLoopLo,
+    Ev::DirLoopHi,
+    Ev::Adsr0F,
+    Ev::Adsr070,
+    Ev::Adsr080,
+    Ev::PitchLo,
+    Ev::PitchHi,
+    Ev::Adsr1F,
+    Ev::AdsrE0,
+    Ev::Gain1F,
+    Ev::Gain60,
+    Ev::Gain7F,
+    Ev::Gain80,
+    Ev::Header,
+    Ev::SampleLo,
+    Ev::SampleHi,
+    Ev::Flg80,
+    Ev::Env,
+    Ev::Out,
+    Ev::VolL,
+    Ev::VolR,
+    Ev::Mix,
+    Ev::EndxClear,
+    Ev::EndxSet,
+    Ev::Outx,
+    Ev::Envx,
+    Ev::Counter,
+    Ev::Pmon,
+    Ev::Dir,
+    Ev::Eon,
+    Ev::Non,
+    Ev::KonClear,
+    Ev::Flg1F,
+    Ev::Koff,
+    Ev::Kon,
+    Ev::EchoReadL,
+    Ev::EchoReadR,
+    Ev::Fir,
+    Ev::Efb,
+    Ev::Flg20,
+    Ev::Edl,
+    Ev::Esa,
+    Ev::EchoWriteL,
+    Ev::EchoWriteR,
+    Ev::Output,
+];

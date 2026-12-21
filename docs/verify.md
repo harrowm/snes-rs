@@ -161,3 +161,16 @@ expected string follows from the CRC with a small search). Rules that fit every 
   search): the old envelope keeps rising for three more samples, then five zeros, then the new ramp. We give `0C 00 00 00 00 02 04 06 08 0A 0C`.
   Delaying every re-key-on by two samples fixes that test but breaks the echo tests, so the rule is narrower than that. Open.
 The ROM then stops at `KON/envx during kon`.
+
+## V36 The S-DSP is stepped one clock at a time (spc_dsp6 Timing/Order/Random groups)
+
+`spc_dsp6` has 111 tests; 41 of them (`Timing/...`) sweep a CPU write across the 32 clocks of a sample to find when the DSP reads
+or writes one register, and 19 more (`Order/...`) and 8 (`Random/...`) depend on which pipeline step sees which value. A model that
+computes a whole sample at once cannot pass them, so `apu/src/dsp.rs` now runs `Dsp::cycle` once per SPC700 clock. Every register or
+RAM read and write the DSP makes is an event ([`Ev`]) at a clock of the sample given by `Timing` (voice events are relative to the
+voice, which starts 3 clocks after the previous one; global events are absolute). The defaults are a first guess: the 9-stage voice
+pipeline the test names suggest (V1 SRCN, V2 directory/ADSR/pitch low, V3 header/BRR/gain/pitch high, V4-5 volume, V7 ENDX, V8 OUTX,
+V9 ENVX) and the global clocks the names give (pmon 27, dir/eon/non 28, kon clear 29, flg.1F/koff/kon 30, echo 22-30).
+Status: 39 of 111 pass (27 before). `examples/dsp6survey` lists them (set `TIMING=name=clock,...` to try another table; `SHOW=<test>`
+prints what our DSP made for one test, to compare with the ROM's expected CRC). Open: key-on start address and loop address timing
+(`srcn`, `dir.*`), and the cycles of all other events; see the scan tools in the commit message.
