@@ -69,40 +69,10 @@ fn spc_smp_passes_with_a_real_boot_rom_and_otherwise_fails_only_at_the_rom_check
     }
 }
 
-/// What the test ROM has printed so far: the text rows of its screen (the map at word `$0800`).
-fn screen_text(c: &Console) -> String {
-    (0..32)
-        .map(|row| {
-            c.snes.ppu.vram.words[0x800 + row * 32..][..32]
-                .iter()
-                .map(|&w| {
-                    if w & 0xFF == 0 {
-                        ' '
-                    } else {
-                        char::from(w as u8)
-                    }
-                })
-                .collect::<String>()
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// The echo tests (the FIR output lost its bit 0, V29) and the envelope tests (GAIN-mode state changes, `$E0`
-/// threshold, hidden envelope after key-on, ADSR and GAIN, V35) of `spc_dsp6` all pass; the ROM then reaches
-/// `KON/envx during kon`. The screen scrolls, so only the latest tests are visible.
+/// The S-DSP checks (echo, envelope, key-on, noise ...). The ROM stops at its first failure; `tests/spc_dsp6.rs` runs
+/// every check and ratchets the list of failures (V36).
 #[test]
-fn spc_dsp6_gets_through_the_echo_and_envelope_tests() {
-    let Some((c, _)) = run("spc_dsp6.sfc", 4000) else {
-        return;
-    };
-    let text = screen_text(&c);
-    assert!(text.contains("KON/envx"), "stopped earlier:\n{text}");
-}
-
-/// The S-DSP checks (echo, envelope, key-on, noise ...); it stops at `KON/envx during kon` (V35).
-#[test]
-#[ignore = "spc_dsp6 fails at KON/envx during kon; run with --ignored to see"]
+#[ignore = "spc_dsp6 still fails 48 of its checks (see tests/spc_dsp6.rs); run with --ignored to see"]
 fn spc_dsp6_passes() {
     let Some((_, px)) = run("spc_dsp6.sfc", 4000) else {
         return;

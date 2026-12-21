@@ -482,7 +482,7 @@ impl Ppu {
     /// Draw scanline `v` (1-based) into the framebuffer.
     pub fn render_scanline(&mut self, v: usize) {
         let line = v - 1;
-        if line >= 240 {
+        if line >= 240 || !self.draw {
             return;
         }
         let setini = reg(self, 0x33);

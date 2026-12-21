@@ -24,11 +24,12 @@ fn rig(block: [u8; 9]) -> Apu {
     a
 }
 
-/// Key on the voices in `mask`: the S-DSP takes the request at the end of the sample it is made in, so one
-/// sample is run here and the test then sees the five silent samples that follow.
+/// Key on the voices in `mask`: the S-DSP takes the request at the end of the sample it is made in, and a voice's
+/// first output reaches the mix one sample after its envelope step, so two samples are run here and the test then
+/// sees the five silent samples that follow.
 fn key_on(a: &mut Apu, mask: u8) {
     a.io.dsp.kon_latch |= mask;
-    run(a, 1);
+    run(a, 2);
 }
 
 fn run(a: &mut Apu, n: usize) -> Vec<(i16, i16)> {
@@ -160,12 +161,12 @@ fn the_bent_line_step_is_chosen_from_the_level_the_previous_sample_would_have_gi
     b.io.dsp_regs[0x07] = 0x80;
     run(&mut b, 1);
     b.io.dsp_regs[0x07] = 0xFF;
-    run(&mut b, 1);
+    run(&mut b, 2); // a write is latched in one sample and acted on in the next
     assert_eq!(b.io.dsp.voices[0].env, 0x27);
     // From a stored level that is low and a previous level that is too, it adds $20.
     let mut c = gain_rig(0x02);
     c.io.dsp_regs[0x07] = 0xFF;
-    run(&mut c, 1);
+    run(&mut c, 2);
     assert_eq!(c.io.dsp.voices[0].env, 0x40);
 }
 
@@ -176,7 +177,7 @@ fn a_key_on_resets_the_previous_level_and_gain_acts_on_the_last_silent_sample() 
     a.io.dsp_regs[0x05] = 0;
     a.io.dsp_regs[0x07] = 0xFF;
     key_on(&mut a, 1);
-    run(&mut a, 5);
+    run(&mut a, 4);
     assert_eq!(a.io.dsp.voices[0].env, 0x20);
 }
 
@@ -340,12 +341,12 @@ fn gain_modes_move_the_envelope_as_documented() {
     run(&mut a, 30);
     assert_eq!(a.io.dsp_regs[0x08], 0x10);
     a.io.dsp_regs[0x07] = 0b1100_0000 | 31; // bent increase, fastest: +32 each sample
-    run(&mut a, 1);
+    run(&mut a, 2);
     let e1 = i32::from(a.io.dsp_regs[0x08]);
     run(&mut a, 16);
     assert_eq!(i32::from(a.io.dsp_regs[0x08]) - e1, 32 * 16 / 16);
     a.io.dsp_regs[0x07] = 0b1000_0000 | 31; // linear decrease: -32 each sample
-    let before = env_after(&mut a, 1);
+    let before = env_after(&mut a, 2);
     assert_eq!(env_after(&mut a, 16), before - 32);
 }
 

@@ -137,6 +137,8 @@ pub struct Timing {
     pub start_at: u8,
     /// The key-on countdown value (at the header read) from which a changed header is noticed.
     pub watch_from: u8,
+    /// The key-on countdown value at which a GAIN-mode voice steps its envelope once (0 = the last silent sample).
+    pub gain_at: u8,
     pub at: [u8; EVENTS],
 }
 
@@ -152,9 +154,7 @@ impl Default for Timing {
         set(&mut at, &[SrcnStart, SrcnLoop], 0);
         set(
             &mut at,
-            &[
-                DirStartLo, DirStartHi, DirLoopLo, DirLoopHi, Adsr0F, Adsr070, Adsr080, PitchLo,
-            ],
+            &[DirStartLo, DirStartHi, Adsr0F, Adsr070, Adsr080, PitchLo],
             1,
         );
         set(
@@ -165,8 +165,9 @@ impl Default for Timing {
             ],
             2,
         );
-        set(&mut at, &[Env], 3);
-        set(&mut at, &[Out], 4);
+        set(&mut at, &[DirLoopLo], 3);
+        set(&mut at, &[DirLoopHi], 29);
+        set(&mut at, &[Env, Out], 9);
         set(&mut at, &[VolL, VolR, Mix], 5);
         set(&mut at, &[EndxClear, EndxSet], 6);
         set(&mut at, &[Outx], 7);
@@ -181,10 +182,11 @@ impl Default for Timing {
         set(&mut at, &[KonClear, Edl, Esa, EchoWriteL], 29);
         set(&mut at, &[Flg1F, Koff, Kon, EchoWriteR, Output], 30);
         Timing {
-            voice_start: 0,
+            voice_start: 28,
             stagger: 3,
             start_at: 2,
             watch_from: 2,
+            gain_at: 0,
             at,
         }
     }
@@ -248,6 +250,10 @@ impl Timing {
     pub fn set(&mut self, name: &str, clock: u8) -> bool {
         if name == "voice_start" {
             self.voice_start = clock;
+            return true;
+        }
+        if name == "gain_at" {
+            self.gain_at = clock;
             return true;
         }
         if name == "watch_from" {
@@ -845,7 +851,7 @@ impl Dsp {
             }
             v.kon_delay -= 1;
             v.silent = true;
-            if v.kon_delay == 0 && v.lat.adsr0_80 == 0 {
+            if v.kon_delay == self.timing.gain_at && v.lat.adsr0_80 == 0 {
                 self.envelope(&mut v);
             }
         } else {

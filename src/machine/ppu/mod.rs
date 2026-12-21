@@ -45,6 +45,9 @@ pub struct Ppu {
     pub field: bool,
     /// Interlace was on for some line of the current picture (so it has twice the lines).
     pub interlaced: bool,
+    /// Draw the picture. Tools that only watch the sound or the CPU turn this off to run faster; the registers,
+    /// the flags and the timing are not affected.
+    pub draw: bool,
     /// The picture so far: 512 pixels (`0xFFRRGGBB`) per scanline slot; each scanline has two
     /// slots (even/odd field), 480 in all. Without interlace only the even slots are used.
     pub framebuffer: Vec<u32>,
@@ -84,6 +87,7 @@ impl Default for Ppu {
             hofs_latch: 0,
             field: false,
             interlaced: false,
+            draw: true,
             framebuffer: vec![0xFF00_0000; 512 * 480],
             line_hires: vec![false; 240],
             ppu1_bus: 0,

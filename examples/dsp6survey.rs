@@ -40,6 +40,7 @@ fn main() {
         }
         c.snes.apu.io.dsp.set_timing(t);
     }
+    c.snes.ppu.draw = false;
     let frames: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(9000);
     // The running test's name is in its image at $0401 on the SPC700 side.
     let name = |c: &Console| -> String {
