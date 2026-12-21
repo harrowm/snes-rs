@@ -171,7 +171,19 @@ RAM read and write the DSP makes is an event ([`Ev`]) at a clock of the sample g
 voice, which starts 3 clocks after the previous one; global events are absolute). The defaults are a first guess: the 9-stage voice
 pipeline the test names suggest (V1 SRCN, V2 directory/ADSR/pitch low, V3 header/BRR/gain/pitch high, V4-5 volume, V7 ENDX, V8 OUTX,
 V9 ENVX) and the global clocks the names give (pmon 27, dir/eon/non 28, kon clear 29, flg.1F/koff/kon 30, echo 22-30).
-Status: 58 of 111 pass (27 before the rewrite). The event clocks were found by a search over the survey (every single clock tried in turn, kept when more
+Status: 60 of 111 pass (V37; 58 at the first search) (27 before the rewrite). The event clocks were found by a search over the survey (every single clock tried in turn, kept when more
 tests passed); `Envelope/hidden env 0 at kon` was lost by it (it needs the envelope at clock 3, which loses 13 others). `tests/spc_dsp6.rs` ratchets the failures. `examples/dsp6survey` lists them (set `TIMING=name=clock,...` to try another table; `SHOW=<test>`
 prints what our DSP made for one test, to compare with the ROM's expected CRC). Open: key-on start address and loop address timing
 (`srcn`, `dir.*`), and the cycles of all other events; see the scan tools in the commit message.
+
+## V37 spc_dsp6: ENDX and KOFF rules found by disassembling failing tests (clean room: the ROM is the only oracle)
+
+- `Misc/endx write clears immediately`: the ROM writes ENDX then reads it back 32 times at successive clocks of a sample; the CRC of its
+  letters is that of 32 dots, so a voice sitting on an end-flagged header does **not** set its ENDX bit again every sample. The bit is set
+  only when a block is decoded (the per-sample header watch no longer sets it). *(verify)*
+- `Order/koff before env runs`: the ROM reads the voice's echo contribution after a KOFF; the expected series is `1000, 1000, 0FE0, ...`
+  (found by CRC search), one sample later than our release. `Order/envx uses env before koff` pins ENVX, which must not move, so the
+  voice *output* in Release uses the envelope as it was before that sample's step (`env_before`) while ENVX is unchanged. *(verify)*
+- Still open: `Order/endx after final brr decode` expects ENDX clear on the first read and set on the next two for all eight voices (reads
+  one sample apart); BRR block 1 (`$C1`, end, no loop) of a pitch-`$1000` voice; neither the header-read time nor the final-group-decode time
+  fits (the former is about 12 samples early, the latter about 4 late), and no single `endx.set` clock or decode lookahead fixes it.

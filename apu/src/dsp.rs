@@ -347,6 +347,7 @@ pub struct Voice {
     loading: bool,
     /// The sample count at which an end-without-loop block stops the voice.
     stop_at: u32,
+    env_before: i32,
     endx_set: bool,
     endx_clear: bool,
     /// This voice's last output (15-bit, after the envelope), for pitch modulation.
@@ -373,6 +374,7 @@ impl Default for Voice {
             started: false,
             loading: false,
             stop_at: u32::MAX,
+            env_before: 0,
             endx_set: false,
             endx_clear: false,
             out: 0,
@@ -768,9 +770,6 @@ impl Dsp {
             v.env = 0;
         }
         v.hdr = h;
-        if h & 1 != 0 {
-            v.endx_set = true;
-        }
     }
 
     /// Decode one group of four samples, if the interpolator will need it soon.
@@ -842,6 +841,7 @@ impl Dsp {
     /// The envelope step, or the silent samples after a key-on.
     fn step_env(&mut self, n: usize) {
         let mut v = core::mem::take(&mut self.voices[n]);
+        v.env_before = v.env;
         v.silent = false;
         if v.kon_delay > 0 {
             if v.loading && v.kon_delay <= self.timing.start_at {
@@ -891,7 +891,12 @@ impl Dsp {
                 s += (g(i) * at(0)) >> 10;
                 clamp16(s) >> 1
             };
-            out = (raw * v.env) >> 11;
+            let env = if v.mode == Mode::Release {
+                v.env_before
+            } else {
+                v.env
+            };
+            out = (raw * env) >> 11;
 
             // Advance the pitch counter.
             let mut step = i32::from(v.lat.pitch);

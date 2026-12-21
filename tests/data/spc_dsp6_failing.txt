@@ -12,12 +12,10 @@ KON/kon then koff
 KON/kon then set sample's end flg
 Misc/brr early end at many pitches
 Misc/brr not always decoding
-Misc/endx write clears immediately
 Misc/interp pos clamped at $7FFF
 Order/brr interp pos clamp time
 Order/endx after final brr decode
 Order/flg.80 clears next envx
-Order/koff before env runs
 Order/noise rate flg.1F
 Order/pitch added before interp
 Order/pitch after brr
