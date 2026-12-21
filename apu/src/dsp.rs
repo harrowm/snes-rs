@@ -72,9 +72,8 @@ pub struct Voice {
     pub kon_delay: u8,
     /// Address of the current BRR block.
     pub addr: u16,
-    /// The 16 samples of the current block and the last three of the one before.
+    /// The 16 samples of the current block.
     cur: [i16; 16],
-    prev: [i16; 3],
     /// Pitch counter: bits 15-12 pick the sample in the block, 11-4 the interpolation phase.
     pub counter: u16,
     /// The previous block's end/loop bits (acted on when the next block is needed).
@@ -137,19 +136,15 @@ impl Dsp {
         r != 0 && (self.counter + RATE_OFFSET[r]).is_multiple_of(RATE_PERIOD[r])
     }
 
-    /// Decode the BRR block at `v.addr` into `v.cur`, keeping the last three samples of the old one.
-    fn decode_block(v: &mut Voice, ram: &[u8], endx: &mut u8, bit: u8) {
-        let header = ram[usize::from(v.addr)];
-        v.end_flags = header & 3;
-        if header & 1 != 0 {
-            *endx |= bit;
-        }
+    /// Decode the 16 samples of the BRR block at `addr`, whose predictor starts from the last two samples
+    /// `p1` (newest) and `p2` of the block before it.
+    fn decode16(ram: &[u8], addr: u16, mut p1: i32, mut p2: i32) -> [i16; 16] {
+        let header = ram[usize::from(addr)];
         let shift = header >> 4;
         let filter = header >> 2 & 3;
-        v.prev = [v.cur[13], v.cur[14], v.cur[15]];
-        let (mut p1, mut p2) = (i32::from(v.cur[15]), i32::from(v.cur[14]));
-        for i in 0..16 {
-            let byte = ram[usize::from(v.addr.wrapping_add(1 + (i as u16 >> 1)))];
+        let mut out = [0i16; 16];
+        for (i, slot) in out.iter_mut().enumerate() {
+            let byte = ram[usize::from(addr.wrapping_add(1 + (i as u16 >> 1)))];
             let nib = if i & 1 == 0 { byte >> 4 } else { byte & 15 };
             let n = i32::from((nib as i8) << 4 >> 4);
             let mut s = if shift <= 12 {
@@ -165,10 +160,40 @@ impl Dsp {
             };
             // Clamp to 16 bits, then wrap to 15 (the hardware keeps 15-bit samples).
             let s = (clamp16(s) as i16).wrapping_mul(2) >> 1;
-            v.cur[i] = s;
+            *slot = s;
             p2 = p1;
             p1 = i32::from(s);
         }
+        out
+    }
+
+    /// Decode the BRR block at `v.addr` into `v.cur`.
+    fn decode_block(v: &mut Voice, ram: &[u8], endx: &mut u8, bit: u8) {
+        let header = ram[usize::from(v.addr)];
+        v.end_flags = header & 3;
+        if header & 1 != 0 {
+            *endx |= bit;
+        }
+        v.cur = Self::decode16(ram, v.addr, i32::from(v.cur[15]), i32::from(v.cur[14]));
+    }
+
+    /// The first three samples of the block that follows the current one, which the interpolator reads
+    /// while the pitch counter is in the last three positions of this block. Nothing is changed: the
+    /// block is really started (ENDX, loop, release) when the counter gets there.
+    fn lookahead(v: &Voice, ram: &[u8], dir: u8, srcn: u8) -> [i16; 3] {
+        let addr = if v.end_flags & 1 != 0 {
+            if v.end_flags == 1 {
+                return [0; 3]; // the voice is released at the end of this block
+            }
+            rd16(
+                ram,
+                (u16::from(dir) << 8 | u16::from(srcn) << 2).wrapping_add(2),
+            )
+        } else {
+            v.addr.wrapping_add(9)
+        };
+        let b = Self::decode16(ram, addr, i32::from(v.cur[15]), i32::from(v.cur[14]));
+        [b[0], b[1], b[2]]
     }
 
     fn key_on(v: &mut Voice, ram: &[u8], dir: u8, srcn: u8, endx: &mut u8, bit: u8) {
@@ -178,7 +203,6 @@ impl Dsp {
         v.counter = 0;
         v.out = 0;
         v.cur = [0; 16];
-        v.prev = [0; 3];
         v.addr = rd16(ram, u16::from(dir) << 8 | u16::from(srcn) << 2);
         *endx &= !bit;
         v.end_flags = 0;
@@ -245,13 +269,16 @@ impl Dsp {
                 let raw = if non & bit != 0 {
                     i32::from((self.noise << 1) as i16 >> 1)
                 } else {
+                    // The four samples interpolated are the ones at `pos` to `pos + 3` of the stream (hardware
+                    // decodes ahead, so the first output after a key-on already hears the block's start).
+                    let ahead = if pos >= 13 {
+                        Self::lookahead(&v, ram, dir, regs[base + 4])
+                    } else {
+                        [0; 3]
+                    };
                     let at = |j: isize| -> i32 {
-                        let k = pos as isize + j;
-                        i32::from(if k < 0 {
-                            v.prev[(3 + k) as usize]
-                        } else {
-                            v.cur[k as usize]
-                        })
+                        let k = (pos as isize + 3 + j) as usize;
+                        i32::from(if k < 16 { v.cur[k] } else { ahead[k - 16] })
                     };
                     let i = usize::from(v.counter >> 4 & 0xFF);
                     let g = |x: usize| i32::from(GAUSS[x]);

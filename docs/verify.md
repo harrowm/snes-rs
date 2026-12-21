@@ -156,3 +156,7 @@ unexplained. We currently run the test in ADSR mode only, which gives `AAAAAAA`.
 - The SNESdev wiki page on envelopes does not say when the states change, nor whether they change in GAIN mode. No rule found so far
   explains probe 2 together with probe 3 (`01 BF(64)` stays `A`). The test stays `#[ignore]`d. *(verify)*
 
+*Update:* the window offset is fixed (the interpolator now reads the stream's samples `pos` to `pos + 3`, looking ahead into the next block
+for the last three positions), so the probes read `AAAAAA...` with the current envelope rules; the rest of V35 stands. Save states are
+version 3 (the voice no longer keeps the previous block's last three samples).
+
