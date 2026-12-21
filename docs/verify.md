@@ -200,3 +200,7 @@ prints what our DSP made for one test, to compare with the ROM's expected CRC). 
   (`ipos`/`ifrac`). Pitch modulation then uses the previous voice's output of the *previous* sample (`Order/pitch mod uses prev sample`). *(verify)*
 - Open: `Order/noise rate flg.1F` expects the noise to start one step earlier (`C080` x5 then `E040 F020 F810 FC08`; ours `E040` x6), which moving the
   `flg.1f` read to clock 3-5 gives, but `Timing/Misc/30 flg.1F` pins that read at clock 30 with a 3-cycle pulse; no `counter` clock reconciles them.
+- Open, analysed: decoding a BRR group one group (4 samples) earlier (`dec_end < (pos & !3) + 9` instead of `+ 8`) makes `Misc/brr not always decoding` and
+  `Order/pitch after brr` pass but breaks `Order/loop addr read in prev sample` and `Timing/Misc/28 dir`; applying it to one group of the block, or
+  deferring the next block's address choice to its first group, does not separate them (only group 2 alone fixes `brr not always decoding`). A rule that
+  decodes earlier for the former but not the latter is still missing.
