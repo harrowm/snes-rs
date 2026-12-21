@@ -430,23 +430,37 @@ impl Dsp {
                 Mode::Decay if v.env <= boundary => v.mode = Mode::Sustain,
                 _ => {}
             }
-        } else if gain & 0x80 == 0 {
-            v.env = i32::from(gain & 0x7F) << 4;
         } else {
-            let step = match gain >> 5 & 3 {
-                0 => -32,
-                1 => exp,
-                2 => 32,
-                _ => {
-                    if env < 0x600 {
-                        32
-                    } else {
-                        8
+            // GAIN mode. The level a step would give is checked every sample, whether or not the rate
+            // fires and stores it, and the sustain level compared is the GAIN register's top three bits
+            // (blargg's spc_dsp6, Envelope/attack->decay and decay->sustain during gain: its probes end
+            // exactly on these edges, for example $7DF + $20 and $7F7 + 8, and the expected letters of
+            // the sustain probes only fit `gain >> 5`).
+            let (next, hit) = if gain & 0x80 == 0 {
+                (i32::from(gain & 0x7F) << 4, true)
+            } else {
+                let step = match gain >> 5 & 3 {
+                    0 => -32,
+                    1 => exp,
+                    2 => 32,
+                    _ => {
+                        if env < 0x600 {
+                            32
+                        } else {
+                            8
+                        }
                     }
-                }
+                };
+                (env + step, self.rate_hits(gain & 31))
             };
-            if self.rate_hits(gain & 31) {
-                v.env = (env + step).clamp(0, 0x7FF);
+            if v.mode == Mode::Attack && !(0..=0x7FF).contains(&next) {
+                v.mode = Mode::Decay;
+            }
+            if v.mode == Mode::Decay && next >> 8 == i32::from(gain >> 5) {
+                v.mode = Mode::Sustain;
+            }
+            if hit {
+                v.env = next.clamp(0, 0x7FF);
             }
         }
     }

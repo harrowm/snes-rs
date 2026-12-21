@@ -132,31 +132,18 @@ fields woven into one picture comb, which hardware does too; a screenshot from a
 from one frame will not match. InterlaceFont (0.96), InterlaceMoogle (0.97), RedSpace9BitHDMA (0.98) and the
 PseudoHiRes HiColor demos (0.84) are static pictures that differ in detail; not yet understood.
 
-## V35. spc_dsp6 Envelope/attack->decay during gain: what is known
+## V35. spc_dsp6 envelope probes in GAIN mode: solved from the ROM's expected letters
 
-The ROM runs seven probes on voice 0 (ADSR1 = 0 so GAIN is in charge), each: key on, GAIN direct $40, a short
-sequence of GAIN writes (a sample or a few apart), then GAIN = $40 and ADSR1 = $FE, and records whether the envelope
-then rises (still Attack), falls (Decay) or stays (Sustain). The letters it expects are `ADAADAD` (the only string whose
-CRC-32 is the ROM's). The probes: (1) `02 80`; (2) `02 BF(1 sample) 80`; (3) `01 BF(64)`; (4) `6F BF(7) DF(9) C0`;
-(5) `7E C0`; (6) `70 BF(15) DF(11) E0`; (7) `7F BF FF E0`.
-A model in which the Attack->Decay test (`env >= $7E0`) runs on *direct* GAIN writes only (not on increases from
-linear/bent GAIN) fits six of the seven; probe 2 (a single exponential decrease from $20 to $1F ends in Decay) is
-unexplained. We currently run the test in ADSR mode only, which gives `AAAAAAA`. Not changed. *(verify)*
-
-**More on V35 (measured with `examples/dsp6letters`).** The example runs the ROM and prints the running CRC of its probe letters
-(`$DC-$DF`; the ROM stores the byte-swapped, inverted CRC-32 of the letter string, so `ADAADAD` is `46 86 5D BD`); a brute-force over
-`A/D/S` strings decodes it. Findings, all from experiments that were reverted:
-- A letter is not the envelope mode but the *output*: the ROM captures the voice through the echo buffer and compares the first word with
-  the next ten (`S` all equal, `A` rises, `D` falls). Our voice outputs 0 at pitch 0 right after key-on (the interpolation window starts three
-  samples later than hardware's), so every probe reads `S`: we produce `SSSSSS`. With a throwaway change that makes the window start at the
-  block's first sample, the probes become readable.
-- With that change, running the Attack->Decay test (`env >= $7E0`) on direct GAIN writes only gives `AAAADA...`: probes 1, 3, 4, 5 and 6 are
-  right, probe 2 (`02 BF(1) 80`, expected `D`) is wrong, probe 7 is untested. Running it after every GAIN step breaks probe 6 (the linear
-  increase to `$7F7` must stay Attack). The ADSR2 value during the probes is 0.
-- The SNESdev wiki page on envelopes does not say when the states change, nor whether they change in GAIN mode. No rule found so far
-  explains probe 2 together with probe 3 (`01 BF(64)` stays `A`). The test stays `#[ignore]`d. *(verify)*
-
-*Update:* the window offset is fixed (the interpolator now reads the stream's samples `pos` to `pos + 3`, looking ahead into the next block
-for the last three positions), so the probes read `AAAAAA...` with the current envelope rules; the rest of V35 stands. Save states are
-version 3 (the voice no longer keeps the previous block's last three samples).
-
+blargg's `spc_dsp6` runs probes on voice 0 in GAIN mode (ADSR1 bit 7 clear), then enables ADSR and reads from the echo buffer whether the
+voice is still in Attack (`A`, output rises), in Decay (`D`, falls) or in Sustain (`S`, stays; ADSR2's sustain rate is 0). The ROM keeps the
+byte-swapped, inverted CRC-32 of its letter string, so the expected letters can be recovered (`examples/dsp6letters` prints ours; the
+expected string follows from the CRC with a small search). Rules that fit every probe, *(verify)* against hardware:
+- Every sample the envelope computes the level its mode's step would give, whether or not the rate fires and stores it. If that level is outside
+  0..=$7FF while in Attack, the state becomes Decay (the probes end on exact edges: `$7DF` + `$20`, `$7F7` + 8 stay Attack; `$7E0` + `$20`,
+  `$7F8` + 8 and `$1F` - `$20` leave it). Attack->decay: expected `ADAADAD`.
+- While in Decay, if that level's high byte (`level >> 8`) equals the sustain level the state becomes Sustain, and in GAIN mode the sustain level
+  is the GAIN register's top three bits (`gain >> 5`), not ADSR2's (ADSR mode still uses ADSR2). Decay->sustain: `AAAAAAAAAAAAAAAAAAAD` then
+  `DSSD` five times.
+- Our voice used to output 0 at pitch 0 after a key-on (the interpolator window started three samples late), so every probe read `S`; fixed by
+  reading the stream's samples `pos` to `pos + 3`. Save states are version 3.
+The ROM then stops at `Envelope/gain $E0 threshold`.

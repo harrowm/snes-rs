@@ -103,9 +103,20 @@ fn spc_dsp6_gets_through_the_echo_tests() {
     );
 }
 
-/// The S-DSP checks (echo, envelope, key-on, noise ...); it stops at `Envelope/attack->decay during gain` (V12).
+/// The two GAIN-mode envelope tests (attack->decay and decay->sustain during gain) pass (V35); the ROM then
+/// stops at `Envelope/gain $E0 threshold`.
 #[test]
-#[ignore = "spc_dsp6 fails at Envelope/attack->decay during gain; run with --ignored to see"]
+fn spc_dsp6_gets_through_the_gain_state_tests() {
+    let Some((c, _)) = run("spc_dsp6.sfc", 4000) else {
+        return;
+    };
+    let text = screen_text(&c);
+    assert!(text.contains("threshold"), "stopped earlier:\n{text}");
+}
+
+/// The S-DSP checks (echo, envelope, key-on, noise ...); it stops at `Envelope/gain $E0 threshold` (V35).
+#[test]
+#[ignore = "spc_dsp6 fails at Envelope/gain $E0 threshold; run with --ignored to see"]
 fn spc_dsp6_passes() {
     let Some((_, px)) = run("spc_dsp6.sfc", 4000) else {
         return;

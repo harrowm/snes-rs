@@ -1,6 +1,9 @@
 //! S-DSP behaviour, checked against the documented hardware rules with small hand-made samples.
 
-use spc700_dsp::{Apu, dsp::GAUSS};
+use spc700_dsp::{
+    Apu,
+    dsp::{GAUSS, Mode},
+};
 
 /// An APU with a one-block looping BRR sample at `$0300` (directory at `$0200`) and voice 0 set up.
 fn rig(block: [u8; 9]) -> Apu {
@@ -80,6 +83,60 @@ fn a_looping_block_is_heard_without_a_gap_where_it_wraps() {
     let out = run(&mut a, 400);
     let steady = out[39];
     assert!(out[5..].iter().all(|&s| s == steady), "{:?}", &out[5..]);
+}
+
+/// A voice keyed on and past its silent start, in GAIN mode (ADSR1 bit 7 clear) with the given gain.
+fn gain_rig(gain: u8) -> Apu {
+    let mut a = rig(FLAT);
+    a.io.dsp_regs[0x05] = 0;
+    a.io.dsp_regs[0x07] = gain;
+    key_on(&mut a, 1);
+    run(&mut a, 8);
+    a
+}
+
+#[test]
+fn a_gain_step_that_would_leave_the_envelope_range_ends_attack_even_if_it_is_not_applied() {
+    // Linear increase at rate 0 never changes the level, but the level it would give is checked:
+    // $7E0 + $20 overflows, $7D0 + $20 does not.
+    let mut a = gain_rig(0x7E);
+    assert_eq!(a.io.dsp.voices[0].mode, Mode::Attack);
+    a.io.dsp_regs[0x07] = 0xC0;
+    run(&mut a, 2);
+    assert_eq!(a.io.dsp.voices[0].mode, Mode::Decay);
+    assert_eq!(a.io.dsp.voices[0].env, 0x7E0);
+
+    let mut b = gain_rig(0x7D);
+    b.io.dsp_regs[0x07] = 0xC0;
+    run(&mut b, 2);
+    assert_eq!(b.io.dsp.voices[0].mode, Mode::Attack);
+
+    // Going below zero ends it too: linear decrease at rate 0 from $10.
+    let mut c = gain_rig(0x01);
+    c.io.dsp_regs[0x07] = 0x80;
+    run(&mut c, 2);
+    assert_eq!(c.io.dsp.voices[0].mode, Mode::Decay);
+}
+
+#[test]
+fn in_gain_mode_decay_ends_at_the_level_named_by_the_gain_registers_top_bits() {
+    // The sustain level compared is `gain >> 5`, not ADSR2: a direct gain of $0F (level $0F0, high
+    // bits 0) reaches it, $10 (level $100, high bits 1) does not.
+    for (gain, expected) in [(0x0Fu8, Mode::Sustain), (0x10, Mode::Decay)] {
+        let mut a = gain_rig(0x7F);
+        a.io.dsp_regs[0x06] = 0x20; // ADSR2 sustain level 1: ignored in GAIN mode
+        a.io.dsp.voices[0].mode = Mode::Decay;
+        a.io.dsp_regs[0x07] = gain;
+        run(&mut a, 2);
+        assert_eq!(a.io.dsp.voices[0].mode, expected, "gain {gain:#x}");
+    }
+    // A rate-based gain compares the level it would give: $200 - $20 = $1E0 has high bits 1, but the
+    // register's top bits are 4 for $80, so no.
+    let mut b = gain_rig(0x20);
+    b.io.dsp.voices[0].mode = Mode::Decay;
+    b.io.dsp_regs[0x07] = 0x80;
+    run(&mut b, 2);
+    assert_eq!(b.io.dsp.voices[0].mode, Mode::Decay);
 }
 
 #[test]
