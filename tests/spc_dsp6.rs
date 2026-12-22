@@ -29,14 +29,17 @@ fn survey() -> Option<(Vec<String>, BTreeSet<String>)> {
     let mut names: Vec<String> = Vec::new();
     let mut failed = BTreeSet::new();
     let mut seen_frame = u64::MAX;
-    while c.snes.beam.frames < 9000 {
+    let mut last_name = String::new();
+    while c.snes.beam.frames < 14000 {
         c.step();
         if c.snes.beam.frames != seen_frame {
             seen_frame = c.snes.beam.frames;
             let n = name(&c);
-            if n.contains('/') && !names.contains(&n) {
-                names.push(n);
+            // A name read while the next test is still being copied in is garbled: take it only once it is stable.
+            if n == last_name && n.contains('/') && !names.contains(&n) {
+                names.push(n.clone());
             }
+            last_name = n;
         }
         if c.snes.apu.io.to_cpu[3] == 2 {
             failed.insert(name(&c));
@@ -52,7 +55,7 @@ fn the_failing_set_only_shrinks() {
         return;
     };
     assert!(
-        names.len() >= 100,
+        names.len() == 111,
         "the ROM got through only {} tests: {names:?}",
         names.len()
     );

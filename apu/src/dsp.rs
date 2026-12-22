@@ -97,9 +97,11 @@ pub enum Ev {
     VolL,
     VolR,
     Mix,
-    EndxClear,
-    EndxSet,
+    EndxStage,
+    Endx,
+    OutxStage,
     Outx,
+    EnvxStage,
     Envx,
     // Global events.
     Counter,
@@ -113,9 +115,14 @@ pub enum Ev {
     Kon,
     EchoReadL,
     EchoReadR,
+    Ffc0,
+    Ffc12,
+    Ffc345,
+    Ffc67,
     Fir,
     Efb,
     Flg20,
+    Flg20R,
     Edl,
     Esa,
     EchoWriteL,
@@ -138,8 +145,12 @@ pub struct Timing {
     /// The key-on countdown value at whose envelope step the directory entry is read (the address is then known, but decoding
     /// starts only at `start_at`).
     pub dir_at: u8,
-    /// How many clocks earlier than the stagger says voice 0 reads its directory entry (`V2 dir.start.*`: voice 0 is the odd one out).
-    pub v0_dir_early: u8,
+    /// How many clocks earlier than the stagger says voice 0 runs its first steps (SRCN, directory, ADSR1, pitch),
+    /// which the echo and global work at the end of the sample would otherwise collide with. Voice 1's SRCN read
+    /// is early by the same amount.
+    pub v0_early: u8,
+    /// The same for voice 0's header and first sample byte.
+    pub v0_brr_early: u8,
     /// The key-on countdown value (at the header read) from which a changed header is noticed.
     pub watch_from: u8,
     /// The key-on countdown value at which a GAIN-mode voice steps its envelope once (0 = the last silent sample).
@@ -156,7 +167,7 @@ impl Default for Timing {
                 at[e as usize] = c;
             }
         };
-        set(&mut at, &[SrcnStart, SrcnLoop], 0);
+        set(&mut at, &[SrcnStart, SrcnLoop], 29);
         set(
             &mut at,
             &[DirStartLo, DirStartHi, Adsr0F, Adsr070, Adsr080, PitchLo],
@@ -165,26 +176,34 @@ impl Default for Timing {
         set(
             &mut at,
             &[
-                PitchHi, Adsr1F, AdsrE0, Gain1F, Gain60, Gain7F, Gain80, Header, SampleLo,
-                SampleHi, Flg80,
+                PitchHi, Adsr1F, AdsrE0, Gain1F, Gain60, Gain7F, Gain80, Header, SampleLo, Flg80,
             ],
             2,
         );
+        set(&mut at, &[SampleHi], 3);
         set(&mut at, &[DirLoopLo], 1);
         set(&mut at, &[DirLoopHi], 1);
         set(&mut at, &[Env, Out], 9);
-        set(&mut at, &[VolL, VolR, Mix], 5);
-        set(&mut at, &[EndxClear, EndxSet], 6);
+        set(&mut at, &[VolL], 3);
+        set(&mut at, &[VolR], 4);
+        set(&mut at, &[Mix], 5);
+        set(&mut at, &[EndxStage], 4);
+        set(&mut at, &[OutxStage], 5);
+        set(&mut at, &[Endx, EnvxStage], 6);
         set(&mut at, &[Outx], 7);
         set(&mut at, &[Envx], 8);
         set(&mut at, &[Counter], 0);
         set(&mut at, &[EchoReadL], 22);
         set(&mut at, &[EchoReadR], 23);
-        set(&mut at, &[Fir], 25);
+        set(&mut at, &[Ffc0], 22);
+        set(&mut at, &[Ffc12], 23);
+        set(&mut at, &[Ffc345], 24);
+        set(&mut at, &[Ffc67, Fir], 25);
         set(&mut at, &[Efb], 26);
         set(&mut at, &[Pmon], 27);
         set(&mut at, &[Dir, Eon, Non], 28);
-        set(&mut at, &[Flg20], 30);
+        set(&mut at, &[Flg20], 28);
+        set(&mut at, &[Flg20R], 29);
         set(&mut at, &[KonClear, Edl, Esa, EchoWriteL], 29);
         set(&mut at, &[Flg1F, Koff, Kon, EchoWriteR, Output], 30);
         Timing {
@@ -192,7 +211,8 @@ impl Default for Timing {
             stagger: 3,
             start_at: 2,
             dir_at: 4,
-            v0_dir_early: 8,
+            v0_early: 8,
+            v0_brr_early: 5,
             watch_from: 3,
             gain_at: 0,
             at,
@@ -229,9 +249,11 @@ impl Timing {
         "voll",
         "volr",
         "mix",
-        "endx.clear",
-        "endx.set",
+        "endx.stage",
+        "endx",
+        "outx.stage",
         "outx",
+        "envx.stage",
         "envx",
         "counter",
         "pmon",
@@ -244,9 +266,14 @@ impl Timing {
         "kon",
         "echo.read.l",
         "echo.read.r",
+        "ffc0",
+        "ffc1",
+        "ffc3",
+        "ffc6",
         "fir",
         "efb",
         "flg.20",
+        "flg.20r",
         "edl",
         "esa",
         "echo.write.l",
@@ -272,8 +299,12 @@ impl Timing {
             self.dir_at = clock;
             return true;
         }
-        if name == "v0_dir_early" {
-            self.v0_dir_early = clock;
+        if name == "v0_early" {
+            self.v0_early = clock;
+            return true;
+        }
+        if name == "v0_brr_early" {
+            self.v0_brr_early = clock;
             return true;
         }
         if name == "start_at" {
@@ -447,6 +478,13 @@ pub struct Dsp {
     l_koff: u8,
     l_flg_1f: u8,
     l_flg_20: u8,
+    l_flg_20r: u8,
+    /// ENDX, OUTX and ENVX values prepared and not yet readable.
+    pend_endx: u8,
+    pend_outx: [u8; 8],
+    pend_envx: [u8; 8],
+    /// The FIR coefficients, each read at its own clock.
+    ffc: [i8; 8],
     l_efb: i32,
     l_esa: u8,
     #[cfg_attr(feature = "serde", serde(skip))]
@@ -496,6 +534,11 @@ impl Dsp {
             l_koff: 0,
             l_flg_1f: 0,
             l_flg_20: 0,
+            l_flg_20r: 0,
+            pend_endx: 0,
+            pend_outx: [0; 8],
+            pend_envx: [0; 8],
+            ffc: [0; 8],
             l_efb: 0,
             l_esa: 0,
             timing: Timing::default(),
@@ -503,6 +546,17 @@ impl Dsp {
         };
         d.rebuild_schedule();
         d
+    }
+
+    /// The CPU wrote `v` to the DSP register `r`: it takes the place of a value prepared but not yet readable.
+    pub fn register_written(&mut self, r: u8, v: u8) {
+        let n = usize::from(r >> 4 & 7);
+        match (r, r & 15) {
+            (0x7C, _) => self.pend_endx = 0,
+            (_, 8) => self.pend_envx[n] = v,
+            (_, 9) => self.pend_outx[n] = v,
+            _ => {}
+        }
     }
 
     /// Use another timing table (for experiments with the test ROM).
@@ -524,14 +578,25 @@ impl Dsp {
                 let mut c = u32::from(self.timing.voice_start)
                     + u32::from(self.timing.stagger) * u32::from(n)
                     + u32::from(self.timing.at[e]);
-                if n == 0
-                    && matches!(
-                        ev,
-                        Ev::DirStartLo | Ev::DirStartHi | Ev::DirLoopLo | Ev::DirLoopHi
-                    )
-                {
-                    c = c.wrapping_sub(u32::from(self.timing.v0_dir_early));
-                }
+                let early = match ev {
+                    Ev::SrcnStart | Ev::SrcnLoop if n < 2 => self.timing.v0_early,
+                    Ev::DirStartLo
+                    | Ev::DirStartHi
+                    | Ev::DirLoopLo
+                    | Ev::DirLoopHi
+                    | Ev::Adsr0F
+                    | Ev::Adsr070
+                    | Ev::Adsr080
+                    | Ev::PitchLo
+                    | Ev::PitchHi
+                        if n == 0 =>
+                    {
+                        self.timing.v0_early
+                    }
+                    Ev::Header | Ev::SampleLo if n == 0 => self.timing.v0_brr_early,
+                    _ => 0,
+                };
+                c = c.wrapping_sub(u32::from(early));
                 let c = c & 31;
                 s[c as usize].push((ev, n));
             }
@@ -647,20 +712,23 @@ impl Dsp {
                     self.echo_in[1] = clamp16(self.echo_in[1] + r);
                 }
             }
-            Ev::EndxClear => {
-                if self.voices[n].endx_clear {
-                    self.voices[n].endx_clear = false;
-                    regs[0x7C] &= !bit;
+            // ENDX, OUTX and ENVX are each prepared two clocks before they can be read; a write by the CPU in
+            // between replaces the prepared value (`register_written`).
+            Ev::EndxStage => {
+                let mut x = regs[0x7C];
+                if core::mem::take(&mut self.voices[n].endx_clear) {
+                    x &= !bit;
                 }
-            }
-            Ev::EndxSet => {
-                if self.voices[n].endx_set {
-                    self.voices[n].endx_set = false;
-                    regs[0x7C] |= bit;
+                if core::mem::take(&mut self.voices[n].endx_set) {
+                    x |= bit;
                 }
+                self.pend_endx = x;
             }
-            Ev::Outx => regs[base + 9] = (self.voices[n].lat.out >> 7) as u8,
-            Ev::Envx => regs[base + 8] = (self.voices[n].env_seen >> 4) as u8,
+            Ev::Endx => regs[0x7C] = self.pend_endx,
+            Ev::OutxStage => self.pend_outx[n] = (self.voices[n].lat.out >> 7) as u8,
+            Ev::Outx => regs[base + 9] = self.pend_outx[n],
+            Ev::EnvxStage => self.pend_envx[n] = (self.voices[n].env_seen >> 4) as u8,
+            Ev::Envx => regs[base + 8] = self.pend_envx[n],
 
             Ev::Counter => {
                 self.counter = if self.counter == 0 {
@@ -710,11 +778,15 @@ impl Dsp {
                     (u16::from(rd(ram, a)) | u16::from(rd(ram, a.wrapping_add(1))) << 8) as i16;
                 self.fir[ch][self.fir_pos & 7] = word >> 1;
             }
+            Ev::Ffc0 => self.load_ffc(regs, 0..1),
+            Ev::Ffc12 => self.load_ffc(regs, 1..3),
+            Ev::Ffc345 => self.load_ffc(regs, 3..6),
+            Ev::Ffc67 => self.load_ffc(regs, 6..8),
             Ev::Fir => {
                 for ch in 0..2 {
                     let mut sum = 0i32;
                     for k in 0..8 {
-                        let c = i32::from(regs[0x0F + k * 0x10] as i8);
+                        let c = i32::from(self.ffc[k]);
                         let s = i32::from(self.fir[ch][(self.fir_pos + 1 + k) & 7]);
                         let t = (s * c) >> 6;
                         sum = if k < 7 {
@@ -730,7 +802,9 @@ impl Dsp {
                 self.fir_pos = self.fir_pos.wrapping_add(1);
             }
             Ev::Efb => self.l_efb = i32::from(regs[0x0D] as i8),
+            // ECEN is read once for each channel's write.
             Ev::Flg20 => self.l_flg_20 = regs[0x6C] & 0x20,
+            Ev::Flg20R => self.l_flg_20r = regs[0x6C] & 0x20,
             Ev::Edl => {
                 // The length is read when the offset is 0, so a new EDL takes effect when the buffer wraps
                 // (blargg's `spc_dsp6` Echo/edl_changes; AccuracySNES E9.13 depends on where the offset is, V30).
@@ -750,7 +824,12 @@ impl Dsp {
             Ev::Esa => self.l_esa = regs[0x6D],
             Ev::EchoWriteL | Ev::EchoWriteR => {
                 let ch = usize::from(ev == Ev::EchoWriteR);
-                if self.l_flg_20 == 0 {
+                let off = if ch == 0 {
+                    self.l_flg_20
+                } else {
+                    self.l_flg_20r
+                };
+                if off == 0 {
                     let a = self.echo_addr.wrapping_add(ch as u16 * 2);
                     ram[usize::from(a)] = self.echo_out[ch] as u8;
                     ram[usize::from(a.wrapping_add(1))] = (self.echo_out[ch] >> 8) as u8;
@@ -769,6 +848,12 @@ impl Dsp {
                 self.mix = [0; 2];
                 self.echo_in = [0; 2];
             }
+        }
+    }
+
+    fn load_ffc(&mut self, regs: &[u8; 128], which: core::ops::Range<usize>) {
+        for k in which {
+            self.ffc[k] = regs[0x0F + k * 0x10] as i8;
         }
     }
 
@@ -1084,9 +1169,11 @@ const ALL_EVENTS: [Ev; EVENTS] = [
     Ev::VolL,
     Ev::VolR,
     Ev::Mix,
-    Ev::EndxClear,
-    Ev::EndxSet,
+    Ev::EndxStage,
+    Ev::Endx,
+    Ev::OutxStage,
     Ev::Outx,
+    Ev::EnvxStage,
     Ev::Envx,
     Ev::Counter,
     Ev::Pmon,
@@ -1099,9 +1186,14 @@ const ALL_EVENTS: [Ev; EVENTS] = [
     Ev::Kon,
     Ev::EchoReadL,
     Ev::EchoReadR,
+    Ev::Ffc0,
+    Ev::Ffc12,
+    Ev::Ffc345,
+    Ev::Ffc67,
     Ev::Fir,
     Ev::Efb,
     Ev::Flg20,
+    Ev::Flg20R,
     Ev::Edl,
     Ev::Esa,
     Ev::EchoWriteL,

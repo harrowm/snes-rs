@@ -188,6 +188,7 @@ impl Bus for Io {
             0xF2 => self.dsp_addr = v,
             0xF3 => {
                 if self.dsp_addr < 0x80 {
+                    self.dsp.register_written(self.dsp_addr, v);
                     match self.dsp_addr {
                         0x7C => self.dsp_regs[0x7C] = 0, // any write clears ENDX
                         0x4C => {

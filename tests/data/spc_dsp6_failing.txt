@@ -22,18 +22,9 @@ Random/echo fir
 Random/envelope
 Random/kon pitch
 Random/pitch mod
-Random/voice volumes
-Timing/Echo/22-25 fir
-Timing/Echo/28-29 flg.20
-Timing/Misc/28 eon
+Timing/Misc/28 non
 Timing/Misc/29 kon cleared
-Timing/Voice/V1 srcn.loop
-Timing/Voice/V1 srcn.start
-Timing/Voice/V2 adsr0.0F
-Timing/Voice/V2 adsr0.70
-Timing/Voice/V2 adsr0.80
-Timing/Voice/V2 pitchl
-Timing/Voice/V3 BRR.header.03
 Timing/Voice/V3 BRR.sample.lsb
 Timing/Voice/V3 BRR.sample.msb
 Timing/Voice/V3 adsr1.E0
+Timing/Voice/V7 endx set

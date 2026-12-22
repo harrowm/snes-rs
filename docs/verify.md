@@ -171,7 +171,7 @@ RAM read and write the DSP makes is an event ([`Ev`]) at a clock of the sample g
 voice, which starts 3 clocks after the previous one; global events are absolute). The defaults are a first guess: the 9-stage voice
 pipeline the test names suggest (V1 SRCN, V2 directory/ADSR/pitch low, V3 header/BRR/gain/pitch high, V4-5 volume, V7 ENDX, V8 OUTX,
 V9 ENVX) and the global clocks the names give (pmon 27, dir/eon/non 28, kon clear 29, flg.1F/koff/kon 30, echo 22-30).
-Status: 72 of 111 pass (V37; 58 at the first search) (27 before the rewrite). The event clocks were found by a search over the survey (every single clock tried in turn, kept when more
+Status: 81 of 111 pass (V38). Before V38 the runs stopped at frame 9000, before the last six checks, so the counts in V36/V37 (72, 58) include up to five checks that were in fact failing: the true figure before V38 was 67. Earlier history: 72 (V37), 58 at the first search (27 before the rewrite). The event clocks were found by a search over the survey (every single clock tried in turn, kept when more
 tests passed); `Envelope/hidden env 0 at kon` was lost by it (it needs the envelope at clock 3, which loses 13 others). `tests/spc_dsp6.rs` ratchets the failures. `examples/dsp6survey` lists them (set `TIMING=name=clock,...` to try another table; `SHOW=<test>`
 prints what our DSP made for one test, to compare with the ROM's expected CRC). Open: key-on start address and loop address timing
 (`srcn`, `dir.*`), and the cycles of all other events; see the scan tools in the commit message.
@@ -218,3 +218,16 @@ prints what our DSP made for one test, to compare with the ROM's expected CRC). 
 - A descent over every event clock (with the stable survey) moved `dir.loop.lsb/msb` to clock 1 (with voice 0 early like `dir.start`), `counter` to 0 and `flg.20` to 30.
   Net +1 (72 of 111): `V2 dir.loop.lsb/.msb` and `28 non` pass; `Order/loop addr read in prev sample` and `28 eon` now fail. Those two want the loop address
   read at a different clock than the `Timing/Voice` sweep implies, so the loop address is probably read at more than one pipeline step. *(verify)*
+
+## V38 S-DSP schedule from Anomie/jwdonal's S-DSP document (Revision 1212)
+
+Source: https://gist.githubusercontent.com/nyanpasu64/a0d916ce6924912a7116682bf778e9a0/raw (hardware documentation, allowed by `plan.md`).
+Applied, with `spc_dsp6` as the check (67 -> 81 of 111):
+- Voice 0 runs SRCN, directory, ADSR1 and pitch 8 clocks early, its header and first sample byte 5 early; voice 1's SRCN is also 8 early.
+- The second sample byte is read in step S4; VOLL and VOLR at S4 and S5.
+- FIR coefficients are read over clocks 22-25; FLG bit 5 at clock 28 for the left echo write and 29 for the right.
+- ENDX, OUTX and ENVX are prepared two clocks before they can be read, and a CPU write in between wins.
+
+Open: `Timing/Misc/28 non` passed with one FLG.5 read at clock 30 and fails with the documented 28/29. `Timing/Voice/V7 endx set` still
+fails. Not applied yet: the key-on sequence, the BRR ring and pitch-counter rules, the loop address read at the next S2 only when a
+block has ended. *(verify)*
