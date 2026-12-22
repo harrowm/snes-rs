@@ -99,7 +99,7 @@ jobs:
           key: coverage
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-llvm-cov
+          tool: cargo-llvm-cov,cargo-nextest
       - name: Cache the test ROMs
         uses: actions/cache@v4
         with:
@@ -111,8 +111,10 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y cc65 libasound2-dev libxkbcommon-dev libwayland-dev
           ./scripts/fetch_tests.sh
+      # nextest runs the test programs side by side. One after another, the long ROM tests (blargg,
+      # spc_dsp6, the krom screenshots) take the job past its time limit on instrumented code.
       - name: Run the tests, recording coverage
-        run: cargo llvm-cov --workspace --no-report --no-fail-fast
+        run: cargo llvm-cov nextest --workspace --no-report --no-fail-fast
       - name: Check each module against its floor
         run: ./scripts/check_coverage.sh | tee coverage.txt
       - name: Summarise
