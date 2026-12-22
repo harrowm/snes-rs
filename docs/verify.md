@@ -129,6 +129,12 @@ InterlaceMystHDMA matches exactly, InterlaceRPG goes to 0.99, InterlaceSimpsonsH
 (what is left is smoothing along edges that the SNES palette cannot produce). Two screenshots disagree *(verify)*:
 InterlaceScroll matches exactly only if our picture is 2 rows lower, and InterlaceFont if it is 10 rows lower.
 
+## V45. Colour math on the hi-res sub pixel
+
+In the 512-wide modes the sub-screen (even) pixel also gets colour math: the other colour is the main-screen pixel to its
+left, and that pixel's layer decides whether math applies; the first pixel of a line is left alone *(verify)*. The three
+HiColor pseudo-hires demos then match exactly.
+
 ## V33. The remaining krom screenshots below 0.99
 
 Scanning every frame from 5 to 400 for the best match: StarWars is a perfect match at frame 262 (the crawl) and

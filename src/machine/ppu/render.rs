@@ -526,6 +526,8 @@ impl Ppu {
             hires = hires_bg || setini & 8 != 0;
             let (tm, ts) = (reg(self, 0x2C), reg(self, 0x2D));
             let (tmw, tsw) = (reg(self, 0x2E), reg(self, 0x2F));
+            // The main-screen pixel to the left, for the colour math of the hi-res sub pixel.
+            let mut left: Option<(u16, u8, bool)> = None;
             for x in 0..256 {
                 let main = self.pick(&layers[0], mode, tm, tmw, x);
                 let sub = self.pick(&layers[1], mode, ts, tsw, x);
@@ -536,7 +538,14 @@ impl Ppu {
                     } else {
                         sub.0
                     };
-                    out[x * 2] = to_rgb(sub_colour, brightness);
+                    // The sub pixel gets colour math too, with the main pixel to its left as the
+                    // other colour and that pixel's layer deciding whether it applies (krom's
+                    // HiColor pseudo-hires screenshots).
+                    let even = match left.replace(main) {
+                        Some(l) => self.colour_math((sub_colour, l.1, l.2), (l.0, 0, true), x),
+                        None => sub_colour,
+                    };
+                    out[x * 2] = to_rgb(even, brightness);
                     out[x * 2 + 1] = to_rgb(self.colour_math(main, sub, x), brightness);
                 } else {
                     let rgb = to_rgb(self.colour_math(main, sub, x), brightness);
