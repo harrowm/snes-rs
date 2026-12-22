@@ -8,7 +8,7 @@
 - V6: memory map. V7: controller shift register returns 1 after 16 bits. V8: DMA transfer patterns and costs.
 - V9: layer priority lists, sprite range/time evaluation (32 sprites, 34 slivers), colour-math half rule, window logic, BG row = scanline + scroll.
 - V10: SPC700 register map and timer behaviour (`$F0-$FF`); checked by blargg `spc_timer` and `spc_mem_access_times` (both pass).
-- V12: S-DSP voice ordering within a sample, key-on 5-sample delay, decay-to-sustain boundary rule, echo details. `spc_dsp6`: all its Echo tests pass (V29); it now fails at `Envelope/attack->decay during gain` (code 02), which is open.
+- V12: S-DSP voice ordering within a sample, key-on 5-sample delay, decay-to-sustain boundary rule, echo details. `spc_dsp6`: all its Echo tests pass (V29); the later state of `spc_dsp6` is in V35 and following.
 - V13: KON/KOFF are polled every other sample (per fullsnes); not yet confirmed by a test.
 - V14: mode 7 EXTBG priority order (guessed: BG2.1, BG1, OBJ1, OBJ0, BG2.0 behind the top sprites); hi-res scroll units; colour math
   in hi-res output; mosaic block alignment in hi-res modes. Mode 7 transform matches krom Perspective and Mode7HDMA pixel for pixel.
