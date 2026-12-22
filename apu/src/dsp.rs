@@ -362,6 +362,8 @@ pub struct Voice {
     dec_grp: u8,
     /// The header of the block, read again every sample.
     hdr: u8,
+    /// The first byte of the group to decode, read at its own clock.
+    byte0: u8,
     /// Keyed on and the start address not taken yet.
     loading: bool,
     /// Groups decoded since the key-on (stops at 3).
@@ -390,6 +392,7 @@ impl Default for Voice {
             interp: 0,
             dec_grp: 0,
             hdr: 0,
+            byte0: 0,
             loading: false,
             preload: 3,
             running: 2,
@@ -646,7 +649,12 @@ impl Dsp {
             Ev::Gain7F => self.voices[n].lat.gain_7f = regs[base + 7] & 0x7F,
             Ev::Gain80 => self.voices[n].lat.gain_80 = regs[base + 7] & 0x80,
             Ev::Header => self.read_header(n, ram),
-            Ev::SampleLo => {}
+            // The first of the group's two bytes is read here, the second when the group is decoded.
+            Ev::SampleLo => {
+                let v = &mut self.voices[n];
+                let a = v.addr.wrapping_add(1 + u16::from(v.dec_grp) * 2);
+                v.byte0 = rd(ram, a);
+            }
             Ev::SampleHi => self.step_brr(n, ram),
             Ev::Flg80 => self.voices[n].soft_reset = regs[0x6C] & 0x80 != 0,
             Ev::Env => self.step_s3c(n, ram),
@@ -882,8 +890,11 @@ impl Dsp {
         let mut p1 = i32::from(v.ring[(base + 11) % 12]);
         let mut p2 = i32::from(v.ring[(base + 10) % 12]);
         for i in 0..4usize {
-            let at = 1 + u16::from(v.dec_grp) * 2 + (i as u16 >> 1);
-            let byte = rd(ram, v.addr.wrapping_add(at));
+            let byte = if i < 2 {
+                v.byte0
+            } else {
+                rd(ram, v.addr.wrapping_add(2 + u16::from(v.dec_grp) * 2))
+            };
             let nib = if i & 1 == 0 { byte >> 4 } else { byte & 15 };
             let n4 = i32::from((nib as i8) << 4 >> 4);
             let mut s = if shift <= 12 {

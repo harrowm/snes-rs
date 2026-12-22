@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use spc700_dsp::Apu;
 
 const MAGIC: u32 = 0x5353_5231; // "SSR1"
-const VERSION: u32 = 10;
+const VERSION: u32 = 11;
 
 /// Why a state could not be loaded.
 #[derive(Debug, PartialEq, Eq)]

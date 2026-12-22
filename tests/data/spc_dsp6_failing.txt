@@ -1,5 +1,3 @@
-Random/brr while playing
 Random/echo data
 Random/echo fir
 Random/envelope
-Timing/Voice/V3 BRR.sample.lsb
