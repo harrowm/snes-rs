@@ -10,6 +10,8 @@
 //! Behaviour follows the public hardware documentation (nocash's fullsnes, the SNESdev wiki); the Gaussian
 //! table below is the 512-entry hardware ROM contents listed there.
 
+use alloc::{vec, vec::Vec};
+
 /// The hardware's interpolation table (512 entries, each group of four sums to 0x7FF..0x801).
 #[rustfmt::skip]
 pub const GAUSS: [u16; 512] = [
