@@ -171,7 +171,7 @@ RAM read and write the DSP makes is an event ([`Ev`]) at a clock of the sample g
 voice, which starts 3 clocks after the previous one; global events are absolute). The defaults are a first guess: the 9-stage voice
 pipeline the test names suggest (V1 SRCN, V2 directory/ADSR/pitch low, V3 header/BRR/gain/pitch high, V4-5 volume, V7 ENDX, V8 OUTX,
 V9 ENVX) and the global clocks the names give (pmon 27, dir/eon/non 28, kon clear 29, flg.1F/koff/kon 30, echo 22-30).
-Status: 70 of 111 pass (V37; 58 at the first search) (27 before the rewrite). The event clocks were found by a search over the survey (every single clock tried in turn, kept when more
+Status: 71 of 111 pass (V37; 58 at the first search) (27 before the rewrite). The event clocks were found by a search over the survey (every single clock tried in turn, kept when more
 tests passed); `Envelope/hidden env 0 at kon` was lost by it (it needs the envelope at clock 3, which loses 13 others). `tests/spc_dsp6.rs` ratchets the failures. `examples/dsp6survey` lists them (set `TIMING=name=clock,...` to try another table; `SHOW=<test>`
 prints what our DSP made for one test, to compare with the ROM's expected CRC). Open: key-on start address and loop address timing
 (`srcn`, `dir.*`), and the cycles of all other events; see the scan tools in the commit message.
@@ -208,3 +208,10 @@ prints what our DSP made for one test, to compare with the ROM's expected CRC). 
   countdown 4 (`dir_at`), two samples before BRR decoding starts (`start_at` 2: `KON/kon stops endx of prev sample` expects no ENDX at all). Voices 1-7
   read at stagger clocks `9+3v`; voice 0 reads 8 clocks *earlier* than that (`v0_dir_early`), as if it were a ninth slot (a rotation of every voice-0
   event breaks dozens of other checks, so only its directory read is moved). *(verify)*
+- `Timing/Voice/V2 dir.loop.lsb/.msb` expect the same X pattern as `dir.start.*` (voice 0 at 1-5, voice v>=1 at 9+3v). Ours is that pattern 4 clocks early for
+  every voice. Setting both loop reads to clock 1 passes both but breaks `Order/loop addr read in prev sample` (that one passes for lsb 11-26 with msb 1);
+  keeping the address from the previous sample or reading it from RAM at the end of the block (clock of the decode event) break `Timing/Misc/28 dir`.
+  The loop address is probably read at a pipeline step tied to the block's end, not at a fixed clock every sample. Open.
+- `KON/BRR header.03 read times` passes with the header watch from key-on countdown 3 (`watch_from` 3) with every other check unchanged (found by a grid
+  over `dir_at`, `start_at`, `watch_from`, `gain_at` once `dsp6survey` took only stable test names; before that, names read mid-copy produced false gains
+  and losses in every survey diff).

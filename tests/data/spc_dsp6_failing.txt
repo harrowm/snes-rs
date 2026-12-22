@@ -1,5 +1,4 @@
 Envelope/hidden env 0 at kon
-KON/BRR header.03 read times
 KON/envx during kon
 KON/hidden env flag during kon
 KON/kon clears independent

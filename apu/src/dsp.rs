@@ -192,7 +192,7 @@ impl Default for Timing {
             start_at: 2,
             dir_at: 4,
             v0_dir_early: 8,
-            watch_from: 2,
+            watch_from: 3,
             gain_at: 0,
             at,
         }

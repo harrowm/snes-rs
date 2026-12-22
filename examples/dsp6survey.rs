@@ -56,6 +56,7 @@ fn main() {
     let mut last_cmd = 0u8;
     let mut text = String::new();
     let mut seen_frame = u64::MAX;
+    let mut last_name = String::new();
     let mut show: Option<(String, _)> = None;
     while (c.snes.beam.frames as usize) < frames {
         c.step();
@@ -76,7 +77,10 @@ fn main() {
         if c.snes.beam.frames as u64 != seen_frame {
             seen_frame = c.snes.beam.frames as u64;
             let n = name(&c);
-            if n.contains('/') && !names.contains(&n) {
+            // A name read while the next test's image is still being copied in is garbled: take it only once it is stable.
+            let stable = n == last_name;
+            last_name = n.clone();
+            if stable && n.contains('/') && !names.contains(&n) {
                 if let (Some(prev), Ok(w)) = (names.last(), std::env::var("SHOWOK"))
                     && prev.contains(&w)
                 {
