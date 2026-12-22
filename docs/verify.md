@@ -121,6 +121,14 @@ once (1)-(3) are in. *(verify)*
 
 A line is 1364 clocks in 340 dots (0-339): every dot is four clocks except 323 and 327. Before, `dot()` was `h / 4`,
 which reaches 340 and made AccuracySNES B2.01 pass only by sampling luck. The op-timing golden moved by one dot.
+## V44. Brightness and the interlace row (krom screenshots)
+
+Brightness `n` scales a colour by `(n + 1) / 16`, 0 is black (fullsnes); RedSpace9BitHDMA then matches exactly. In
+interlaced hi-res modes a scanline `v` (first visible: 1) draws background row `2v + field`, not `2v - 1 + field`:
+InterlaceMystHDMA matches exactly, InterlaceRPG goes to 0.99, InterlaceSimpsonsHDMA to 0.98, InterlaceMoogle to 0.985
+(what is left is smoothing along edges that the SNES palette cannot produce). Two screenshots disagree *(verify)*:
+InterlaceScroll matches exactly only if our picture is 2 rows lower, and InterlaceFont if it is 10 rows lower.
+
 ## V33. The remaining krom screenshots below 0.99
 
 Scanning every frame from 5 to 400 for the best match: StarWars is a perfect match at frame 262 (the crawl) and

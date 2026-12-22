@@ -109,7 +109,7 @@ impl Ppu {
         let interlace = hires && reg(self, 0x33) & 1 != 0;
         let line_y = |vofs: usize| {
             if interlace {
-                2 * v - 1 + usize::from(self.field) + vofs
+                2 * v + usize::from(self.field) + vofs
             } else {
                 v + vofs
             }
