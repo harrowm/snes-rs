@@ -1,8 +1,6 @@
 Envelope/hidden env 0 at kon
 KON/envx during kon
 KON/hidden env flag during kon
-KON/kon clears independent
-KON/kon decoding when another kon
 KON/kon then another kon
 KON/kon then flg.80
 KON/kon then flg.80 then kon
@@ -13,8 +11,6 @@ Random/brr while playing
 Random/echo data
 Random/echo fir
 Random/envelope
-Random/kon pitch
 Timing/Misc/28 non
-Timing/Misc/29 kon cleared
 Timing/Voice/V3 BRR.sample.lsb
 Timing/Voice/V3 adsr1.E0

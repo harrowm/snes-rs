@@ -171,7 +171,7 @@ RAM read and write the DSP makes is an event ([`Ev`]) at a clock of the sample g
 voice, which starts 3 clocks after the previous one; global events are absolute). The defaults are a first guess: the 9-stage voice
 pipeline the test names suggest (V1 SRCN, V2 directory/ADSR/pitch low, V3 header/BRR/gain/pitch high, V4-5 volume, V7 ENDX, V8 OUTX,
 V9 ENVX) and the global clocks the names give (pmon 27, dir/eon/non 28, kon clear 29, flg.1F/koff/kon 30, echo 22-30).
-Status: 91 of 111 pass (V39). Before V38 the runs stopped at frame 9000, before the last six checks, so the counts in V36/V37 (72, 58) include up to five checks that were in fact failing: the true figure before V38 was 67. Earlier history: 72 (V37), 58 at the first search (27 before the rewrite). The event clocks were found by a search over the survey (every single clock tried in turn, kept when more
+Status: 95 of 111 pass (V40). Before V38 the runs stopped at frame 9000, before the last six checks, so the counts in V36/V37 (72, 58) include up to five checks that were in fact failing: the true figure before V38 was 67. Earlier history: 72 (V37), 58 at the first search (27 before the rewrite). The event clocks were found by a search over the survey (every single clock tried in turn, kept when more
 tests passed); `Envelope/hidden env 0 at kon` was lost by it (it needs the envelope at clock 3, which loses 13 others). `tests/spc_dsp6.rs` ratchets the failures. `examples/dsp6survey` lists them (set `TIMING=name=clock,...` to try another table; `SHOW=<test>`
 prints what our DSP made for one test, to compare with the ROM's expected CRC). Open: key-on start address and loop address timing
 (`srcn`, `dir.*`), and the cycles of all other events; see the scan tools in the commit message.
@@ -241,3 +241,10 @@ fails. The key-on sequence, BRR ring and pitch counter followed in V39. *(verify
   document says the next directory step: that fails `Order/loop addr read in prev sample`); the position first advances one S4
   after the silence ends; the key-on countdown and the sample the start address is taken on are unchanged from V37; pitch
   modulation shifts the previous voice's output by 4, not 5, at our output's scale. *(verify)*
+
+## V40 S-DSP key-on acts at each voice's step (91 -> 95 of 111)
+
+- KON is loaded at clock 30 every other sample, and each voice acts on its bit at clock 3 of its own step, before that sample's last
+  BRR decode takes effect. The bits acted on are cleared from the internal KON just before the next load, so a write in between is lost.
+- KOFF is acted on per voice too. It is read every sample: the document says every other sample, which fails `Order/koff before env runs`.
+  *(verify)*

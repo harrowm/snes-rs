@@ -94,6 +94,8 @@ pub enum Ev {
     Flg80,
     Env,
     Out,
+    /// The voice acts on the KON and KOFF values last loaded.
+    Key,
     VolL,
     VolR,
     Mix,
@@ -179,6 +181,7 @@ impl Default for Timing {
         set(&mut at, &[DirLoopLo], 1);
         set(&mut at, &[DirLoopHi], 1);
         set(&mut at, &[Env, Out], 9);
+        set(&mut at, &[Key], 3);
         set(&mut at, &[VolL], 3);
         set(&mut at, &[VolR], 4);
         set(&mut at, &[Mix], 5);
@@ -239,6 +242,7 @@ impl Timing {
         "flg.80",
         "env",
         "out",
+        "key",
         "voll",
         "volr",
         "mix",
@@ -446,6 +450,8 @@ pub struct Dsp {
     l_non: u8,
     l_kon: u8,
     l_koff: u8,
+    /// KON bits loaded and not yet acted on.
+    kon_do: u8,
     l_flg_1f: u8,
     l_flg_20: u8,
     l_flg_20r: u8,
@@ -502,6 +508,7 @@ impl Dsp {
             l_non: 0,
             l_kon: 0,
             l_koff: 0,
+            kon_do: 0,
             l_flg_1f: 0,
             l_flg_20: 0,
             l_flg_20r: 0,
@@ -711,7 +718,12 @@ impl Dsp {
             Ev::Dir => self.l_dir = regs[0x5D],
             Ev::Eon => self.l_eon = regs[0x4D],
             Ev::Non => self.l_non = regs[0x3D],
-            Ev::KonClear => {}
+            // A bit that was keyed on is cleared just before the next poll, so a write in between is lost.
+            Ev::KonClear => {
+                if self.samples & 1 == 0 {
+                    self.kon_latch &= !self.l_kon;
+                }
+            }
             Ev::Flg1F => {
                 self.l_flg_1f = regs[0x6C] & 0x1F;
                 if self.rate_hits(self.l_flg_1f) {
@@ -719,22 +731,22 @@ impl Dsp {
                     self.noise = (n >> 1 & 0x3FFF) | ((n ^ n >> 1) & 1) << 14;
                 }
             }
+            // KON is loaded every other sample and KOFF every sample; each voice acts on them at its own step.
             Ev::Koff => self.l_koff = regs[0x5C],
             Ev::Kon => {
-                let poll = self.samples & 1 == 0;
-                self.l_kon = if poll {
-                    core::mem::take(&mut self.kon_latch)
-                } else {
-                    0
-                };
-                for i in 0..8 {
-                    let b = 1u8 << i;
-                    if self.l_koff & b != 0 {
-                        self.voices[i].mode = Mode::Release;
-                    }
-                    if self.l_kon & b != 0 {
-                        Self::key_on(&mut self.voices[i]);
-                    }
+                if self.samples & 1 == 0 {
+                    self.l_kon = self.kon_latch;
+                    self.kon_do = self.l_kon;
+                }
+            }
+            Ev::Key => {
+                let (kon, koff) = (self.kon_do & bit, self.l_koff & bit);
+                self.kon_do &= !bit;
+                if koff != 0 {
+                    self.voices[n].mode = Mode::Release;
+                }
+                if kon != 0 {
+                    Self::key_on(&mut self.voices[n]);
                 }
             }
             Ev::EchoReadL | Ev::EchoReadR => {
@@ -1082,6 +1094,7 @@ const ALL_EVENTS: [Ev; EVENTS] = [
     Ev::Flg80,
     Ev::Env,
     Ev::Out,
+    Ev::Key,
     Ev::VolL,
     Ev::VolR,
     Ev::Mix,
