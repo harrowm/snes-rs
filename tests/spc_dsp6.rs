@@ -78,13 +78,3 @@ fn the_failing_set_only_shrinks() {
         "now passing, remove from {EXPECTED}: {fixed:?}"
     );
 }
-
-/// The echo and envelope groups: all of them but `Envelope/hidden env 0 at kon` pass.
-#[test]
-fn the_echo_tests_pass() {
-    let Some((_, failed)) = survey() else {
-        return;
-    };
-    let echo: Vec<_> = failed.iter().filter(|n| n.starts_with("Echo/")).collect();
-    assert!(echo.is_empty(), "{echo:?}");
-}

@@ -80,6 +80,14 @@ fn the_failing_set_only_shrinks() {
     let Some(results) = run("accuracysnes.sfc") else {
         return;
     };
+    // The battery finished (checked by `run`) and nearly all of it passes, whatever the list says.
+    let scored = results.iter().filter(|r| r.2 != 0xFF).count();
+    let passed = results
+        .iter()
+        .filter(|r| r.2 != 0xFF && r.2 & 1 == 1)
+        .count();
+    eprintln!("AccuracySNES: {passed} / {scored} Scored tests pass");
+    assert!(scored >= 300 && passed * 100 >= scored * 90);
     let got = failing(&results);
     let ids = |s: &BTreeSet<String>| -> BTreeSet<String> {
         s.iter()
@@ -111,18 +119,4 @@ fn the_failing_set_only_shrinks() {
         "now passing, shorten {} with UPDATE_EXPECTED=1: {fixed:#?}",
         expected_path()
     );
-}
-
-#[test]
-fn the_battery_finishes_and_most_scored_tests_pass() {
-    let Some(results) = run("accuracysnes.sfc") else {
-        return;
-    };
-    let scored = results.iter().filter(|r| r.2 != 0xFF).count();
-    let passed = results
-        .iter()
-        .filter(|r| r.2 != 0xFF && r.2 & 1 == 1)
-        .count();
-    eprintln!("AccuracySNES: {passed} / {scored} Scored tests pass");
-    assert!(scored >= 300 && passed * 100 >= scored * 90);
 }
