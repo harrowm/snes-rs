@@ -170,8 +170,8 @@ impl Default for Timing {
             ],
             2,
         );
-        set(&mut at, &[DirLoopLo], 3);
-        set(&mut at, &[DirLoopHi], 29);
+        set(&mut at, &[DirLoopLo], 1);
+        set(&mut at, &[DirLoopHi], 1);
         set(&mut at, &[Env, Out], 9);
         set(&mut at, &[VolL, VolR, Mix], 5);
         set(&mut at, &[EndxClear, EndxSet], 6);
@@ -183,7 +183,8 @@ impl Default for Timing {
         set(&mut at, &[Fir], 25);
         set(&mut at, &[Efb], 26);
         set(&mut at, &[Pmon], 27);
-        set(&mut at, &[Dir, Eon, Non, Flg20], 28);
+        set(&mut at, &[Dir, Eon, Non], 28);
+        set(&mut at, &[Flg20], 30);
         set(&mut at, &[KonClear, Edl, Esa, EchoWriteL], 29);
         set(&mut at, &[Flg1F, Koff, Kon, EchoWriteR, Output], 30);
         Timing {
@@ -523,7 +524,12 @@ impl Dsp {
                 let mut c = u32::from(self.timing.voice_start)
                     + u32::from(self.timing.stagger) * u32::from(n)
                     + u32::from(self.timing.at[e]);
-                if n == 0 && matches!(ev, Ev::DirStartLo | Ev::DirStartHi) {
+                if n == 0
+                    && matches!(
+                        ev,
+                        Ev::DirStartLo | Ev::DirStartHi | Ev::DirLoopLo | Ev::DirLoopHi
+                    )
+                {
                     c = c.wrapping_sub(u32::from(self.timing.v0_dir_early));
                 }
                 let c = c & 31;
