@@ -8,23 +8,13 @@ KON/kon then flg.80
 KON/kon then flg.80 then kon
 KON/kon then koff
 KON/kon then set sample's end flg
-Misc/brr early end at many pitches
-Misc/brr not always decoding
-Misc/interp pos clamped at $7FFF
-Order/brr interp pos clamp time
-Order/endx after final brr decode
-Order/loop addr read in prev sample
 Order/noise rate flg.1F
-Order/pitch after brr
 Random/brr while playing
 Random/echo data
 Random/echo fir
 Random/envelope
 Random/kon pitch
-Random/pitch mod
 Timing/Misc/28 non
 Timing/Misc/29 kon cleared
 Timing/Voice/V3 BRR.sample.lsb
-Timing/Voice/V3 BRR.sample.msb
 Timing/Voice/V3 adsr1.E0
-Timing/Voice/V7 endx set

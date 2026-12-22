@@ -171,7 +171,7 @@ RAM read and write the DSP makes is an event ([`Ev`]) at a clock of the sample g
 voice, which starts 3 clocks after the previous one; global events are absolute). The defaults are a first guess: the 9-stage voice
 pipeline the test names suggest (V1 SRCN, V2 directory/ADSR/pitch low, V3 header/BRR/gain/pitch high, V4-5 volume, V7 ENDX, V8 OUTX,
 V9 ENVX) and the global clocks the names give (pmon 27, dir/eon/non 28, kon clear 29, flg.1F/koff/kon 30, echo 22-30).
-Status: 81 of 111 pass (V38). Before V38 the runs stopped at frame 9000, before the last six checks, so the counts in V36/V37 (72, 58) include up to five checks that were in fact failing: the true figure before V38 was 67. Earlier history: 72 (V37), 58 at the first search (27 before the rewrite). The event clocks were found by a search over the survey (every single clock tried in turn, kept when more
+Status: 91 of 111 pass (V39). Before V38 the runs stopped at frame 9000, before the last six checks, so the counts in V36/V37 (72, 58) include up to five checks that were in fact failing: the true figure before V38 was 67. Earlier history: 72 (V37), 58 at the first search (27 before the rewrite). The event clocks were found by a search over the survey (every single clock tried in turn, kept when more
 tests passed); `Envelope/hidden env 0 at kon` was lost by it (it needs the envelope at clock 3, which loses 13 others). `tests/spc_dsp6.rs` ratchets the failures. `examples/dsp6survey` lists them (set `TIMING=name=clock,...` to try another table; `SHOW=<test>`
 prints what our DSP made for one test, to compare with the ROM's expected CRC). Open: key-on start address and loop address timing
 (`srcn`, `dir.*`), and the cycles of all other events; see the scan tools in the commit message.
@@ -229,5 +229,15 @@ Applied, with `spc_dsp6` as the check (67 -> 81 of 111):
 - ENDX, OUTX and ENVX are prepared two clocks before they can be read, and a CPU write in between wins.
 
 Open: `Timing/Misc/28 non` passed with one FLG.5 read at clock 30 and fails with the documented 28/29. `Timing/Voice/V7 endx set` still
-fails. Not applied yet: the key-on sequence, the BRR ring and pitch-counter rules, the loop address read at the next S2 only when a
-block has ended. *(verify)*
+fails. The key-on sequence, BRR ring and pitch counter followed in V39. *(verify)*
+
+## V39 S-DSP BRR ring and pitch counter from the same document (81 -> 91 of 111)
+
+- A 12-sample ring; after a key-on one group of four is decoded on each of three samples. The first block's filter sees whatever ends
+  the ring.
+- One interpolation position (12 fraction bits, clamped to $7FFF) both picks the four samples and, at $4000, decodes the next group.
+- The header of the current block is read every sample; "end, no loop" releases the voice at once.
+- Where this differs from the document, `spc_dsp6` decided: the loop address is taken when the block's last group is decoded (the
+  document says the next directory step: that fails `Order/loop addr read in prev sample`); the position first advances one S4
+  after the silence ends; the key-on countdown and the sample the start address is taken on are unchanged from V37; pitch
+  modulation shifts the previous voice's output by 4, not 5, at our output's scale. *(verify)*

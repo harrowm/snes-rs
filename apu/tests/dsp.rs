@@ -650,11 +650,9 @@ fn timing_can_be_changed_by_name_and_a_voice_read_follows_its_clock() {
     assert!(t.set("gain.7f", 9));
     assert!(t.set("stagger", 2));
     assert!(t.set("voice_start", 1));
-    assert!(t.set("start_at", 3));
-    assert!(t.set("watch_from", 1));
+    assert!(t.set("advance_at", 6));
     assert!(!t.set("no such event", 1));
-    assert_eq!(t.start_at, 3);
-    assert_eq!(t.watch_from, 1);
+    assert_eq!(t.advance_at, 6);
     // Reading GAIN late in the sample still gives the same direct level in the next one.
     let mut a = rig(FLAT);
     a.io.dsp.set_timing(t);
