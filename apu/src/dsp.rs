@@ -464,6 +464,11 @@ impl Default for Dsp {
     }
 }
 
+/// A volume step: the product is cut to 16 bits, not clamped, so -32768 at volume -128 gives -32768.
+fn scale(sample: i32, volume: i32, shift: u32) -> i32 {
+    i32::from(((sample * volume) >> shift) as i16)
+}
+
 fn clamp16(v: i32) -> i32 {
     v.clamp(-0x8000, 0x7FFF)
 }
@@ -664,8 +669,8 @@ impl Dsp {
                 let v = &mut self.voices[n];
                 let out = v.lat.out;
                 let (l, r) = (
-                    (out * i32::from(v.lat.vol_l)) >> 6,
-                    (out * i32::from(v.lat.vol_r)) >> 6,
+                    scale(out, i32::from(v.lat.vol_l), 6),
+                    scale(out, i32::from(v.lat.vol_r), 6),
                 );
                 v.lat.left = l;
                 v.lat.right = r;
@@ -753,10 +758,12 @@ impl Dsp {
                         let c = i32::from(self.ffc[k]);
                         let s = i32::from(self.fir[ch][(self.fir_pos + 1 + k) & 7]);
                         let t = (s * c) >> 6;
+                        // The first seven taps wrap. The newest tap's product wraps too and its addition clamps
+                        // (`spc_dsp6` Random/echo fir).
                         sum = if k < 7 {
                             i32::from((sum + t) as i16)
                         } else {
-                            clamp16(sum + t)
+                            clamp16(sum + i32::from(t as i16))
                         };
                     }
                     // The filter's output has no bit 0: blargg's `spc_dsp6` echo-calc vectors need it, for
@@ -774,7 +781,7 @@ impl Dsp {
                 // (blargg's `spc_dsp6` Echo/edl_changes; AccuracySNES E9.13 depends on where the offset is, V30).
                 for ch in 0..2 {
                     self.echo_out[ch] =
-                        clamp16(self.echo_in[ch] + ((self.fir_out[ch] * self.l_efb) >> 7)) as u16
+                        clamp16(self.echo_in[ch] + scale(self.fir_out[ch], self.l_efb, 7)) as u16
                             & 0xFFFE;
                 }
                 if self.echo_idx == 0 {
@@ -804,8 +811,8 @@ impl Dsp {
                 let evol = [i32::from(regs[0x2C] as i8), i32::from(regs[0x3C] as i8)];
                 let mut out = [0i16; 2];
                 for (ch, o) in out.iter_mut().enumerate() {
-                    let m = clamp16((self.mix[ch] * mvol[ch]) >> 7);
-                    let s = clamp16(m + ((self.fir_out[ch] * evol[ch]) >> 7));
+                    let m = scale(self.mix[ch], mvol[ch], 7);
+                    let s = clamp16(m + scale(self.fir_out[ch], evol[ch], 7));
                     *o = if regs[0x6C] & 0x40 != 0 { 0 } else { s as i16 };
                 }
                 self.out = (out[0], out[1]);

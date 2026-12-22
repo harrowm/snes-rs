@@ -32,4 +32,4 @@ facts are tagged *(verify)* and listed in `docs/verify.md`.
   blargg `spc_dsp6` (see `docs/verify.md` V35/V36). Tools: `examples/dsp6survey` (`TIMING=name=clock,...`, `SHOW=<test>`),
   `UPDATE_RATCHET=1` rewrites `tests/data/spc_dsp6_failing.txt`. `Ppu::draw = false` skips drawing for such tools.
 - Save states carry a version in `src/machine/state.rs`; bump it when a serialised struct changes.
-- Open items: `harrowm/m65c816#3` (WDM operand, AccuracySNES A5.S17), krom screenshots below 0.99, `spc_dsp6` (3 of 111 failing).
+- Open items: `harrowm/m65c816#3` (WDM operand, AccuracySNES A5.S17), krom screenshots below 0.99, `spc_dsp6` (1 of 111 failing: Random/envelope).

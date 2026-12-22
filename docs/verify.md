@@ -171,7 +171,7 @@ RAM read and write the DSP makes is an event ([`Ev`]) at a clock of the sample g
 voice, which starts 3 clocks after the previous one; global events are absolute). The defaults are a first guess: the 9-stage voice
 pipeline the test names suggest (V1 SRCN, V2 directory/ADSR/pitch low, V3 header/BRR/gain/pitch high, V4-5 volume, V7 ENDX, V8 OUTX,
 V9 ENVX) and the global clocks the names give (pmon 27, dir/eon/non 28, kon clear 29, flg.1F/koff/kon 30, echo 22-30).
-Status: 108 of 111 pass (V42). Before V38 the runs stopped at frame 9000, before the last six checks, so the counts in V36/V37 (72, 58) include up to five checks that were in fact failing: the true figure before V38 was 67. Earlier history: 72 (V37), 58 at the first search (27 before the rewrite). The event clocks were found by a search over the survey (every single clock tried in turn, kept when more
+Status: 110 of 111 pass (V43). Before V38 the runs stopped at frame 9000, before the last six checks, so the counts in V36/V37 (72, 58) include up to five checks that were in fact failing: the true figure before V38 was 67. Earlier history: 72 (V37), 58 at the first search (27 before the rewrite). The event clocks were found by a search over the survey (every single clock tried in turn, kept when more
 tests passed); `Envelope/hidden env 0 at kon` was lost by it (it needs the envelope at clock 3, which loses 13 others). `tests/spc_dsp6.rs` ratchets the failures. `examples/dsp6survey` lists them (set `TIMING=name=clock,...` to try another table; `SHOW=<test>`
 prints what our DSP made for one test, to compare with the ROM's expected CRC). Open: key-on start address and loop address timing
 (`srcn`, `dir.*`), and the cycles of all other events; see the scan tools in the commit message.
@@ -271,3 +271,9 @@ As the document says, the group's first byte is read with the header (clock 2 of
 decoded (clock 3). Fixes `Timing/Voice/V3 BRR.sample.lsb` and `Random/brr while playing`. Still failing: `Random/echo data`,
 `Random/echo fir`, `Random/envelope`.
 
+
+## V43 S-DSP volume products wrap at 16 bits (108 -> 110 of 111)
+Every volume step (voice, master, echo, echo feedback) cuts its product to 16 bits instead of clamping it, as Anomie's
+document writes it: -32768 at volume -128 gives -32768. The echo feedback case is what `Random/echo data` tests. In the
+FIR, the newest tap's product is cut to 16 bits before the clamped addition; the document's formula does not show this,
+and `Random/echo fir` needs it. Only `Random/envelope` still fails.
