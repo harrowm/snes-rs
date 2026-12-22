@@ -248,3 +248,13 @@ fails. The key-on sequence, BRR ring and pitch counter followed in V39. *(verify
   BRR decode takes effect. The bits acted on are cleared from the internal KON just before the next load, so a write in between is lost.
 - KOFF is acted on per voice too. It is read every sample: the document says every other sample, which fails `Order/koff before env runs`.
   *(verify)*
+
+Open after V40 (`scripts/dsp6/expect.py` gives the expected checksums):
+
+- `KON/envx during kon` expects `0A 0C 0E`, five zeros, `02 04 06`; ours `0C 0E 10`, four zeros, `02 04 06 08`. One more silent sample
+  after a key-on (the document's sequence: the key-on sample still outputs the old voice, then five silent samples), with the start
+  address taken on the first of them and the envelope starting on the last, passes six `KON`/`Envelope` checks but breaks 17 others
+  (`dir.start`, `srcn.start`, pitch, `envelope rates`). A search over 108 combinations of the key-on settings did no better than 84 of
+  111. Delaying `ENVX` alone instead breaks 36. So the voice's output, envelope and `KON` probably have to move to the one step S3c
+  together, with the other event clocks found again. *(verify)*
+

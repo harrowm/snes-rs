@@ -9,3 +9,4 @@ repo root after `cargo build --release --examples`; each run of `examples/dsp6su
 - `scan4.py "<test>|<test>" name:lo-hi ...` scans ranges of settings for named tests; `diff.py "name=v,..." [base.txt]` prints which checks a
   setting gains and loses against a saved survey.
 - `lin2.py <crc> <N> <base> <flip>` finds a window pattern that gives a CRC the ROM expects (the CRC technique is in V35).
+- `expect.py` prints the checksum the ROM expects from each failing test, to search for the expected values against.
