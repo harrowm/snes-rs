@@ -22,7 +22,7 @@ HDMA/HiColor64PerTileRowPseudoHiRes/TEST/RGB_24bits_palette_color_test_chart64Pe
 HDMA/HiColor64PerTileRowPseudoHiRes/TEST/lenna64PerTileRowHiRes 0.958
 HDMA/HiColor64PerTileRowPseudoHiRes/TEST/mandrill64PerTileRowHiRes 0.841
 HDMA/Mode7HDMA/Mode7HDMA 0.995
-HDMA/RedSpace9BitHDMA/RedSpace9BitHDMA 0.977
+HDMA/RedSpace9BitHDMA/RedSpace9BitHDMA 0.995
 HDMA/RedSpaceHDMA/RedSpaceHDMA 0.995
 HDMA/RedSpaceIndirectHDMA/RedSpaceIndirectHDMA 0.995
 HDMA/WaveHDMA/WaveHDMA 0.995

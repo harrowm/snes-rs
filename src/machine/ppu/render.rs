@@ -26,12 +26,16 @@ fn reg(ppu: &Ppu, r: usize) -> u8 {
     ppu.regs[r]
 }
 
-/// 15-bit `0bbbbbgggggrrrrr` to `0xFFRRGGBB`, scaled by brightness 0-15.
+/// 15-bit `0bbbbbgggggrrrrr` to `0xFFRRGGBB`, scaled by brightness 0-15: 0 is black, `n` scales by `(n + 1) / 16`
+/// (fullsnes; krom's RedSpace9BitHDMA screenshot agrees).
 pub fn to_rgb(c: u16, brightness: u8) -> u32 {
     let ch = |v: u16| -> u32 {
         let v = u32::from(v & 31);
         let full = v << 3 | v >> 2;
-        full * u32::from(brightness) / 15
+        match brightness {
+            0 => 0,
+            n => full * (u32::from(n) + 1) / 16,
+        }
     };
     0xFF00_0000 | ch(c >> 10) | ch(c >> 5) << 8 | ch(c) << 16
 }
@@ -776,7 +780,7 @@ mod tests {
         assert_eq!(to_rgb(0x03E0, 15), 0xFF00_FF00);
         assert_eq!(to_rgb(0x7C00, 15), 0xFF00_00FF);
         assert_eq!(to_rgb(0x7FFF, 0), 0xFF00_0000);
-        assert_eq!(to_rgb(0x7FFF, 8) & 0xFF, 255 * 8 / 15);
+        assert_eq!(to_rgb(0x7FFF, 8) & 0xFF, 255 * 9 / 16);
         assert_eq!(
             to_rgb(24, 15) >> 16 & 255,
             198,
