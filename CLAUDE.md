@@ -23,12 +23,19 @@ facts are tagged *(verify)* and listed in `docs/verify.md`.
 - Owner authorised (2026-12-19): push to main on harrowm/snes-rs after each milestone. Tags, releases and
   `cargo publish` still need an explicit go-ahead.
 
+- On long runs (searches, gates, CI waits) the owner wants a short update every 5 minutes, such as
+  "**72/111, no change.**" (or "up by 2") plus one sentence on where the run is. Keep a background `sleep 300` going so
+  the turn does not end silently, and stop it when the work ends.
+
 ## Working notes
 - Crates in this repo: `apu/` = `spc700-dsp`, `gsu/` = `superfx-gsu`, `sa1/` = `sa1-chip`; all need Rust 1.96. Released:
   `snes-rs` and `spc700-dsp` 0.2.0, `superfx-gsu` and `sa1-chip` 0.1.0 (GitHub + crates.io).
 - Release (owner's go-ahead needed): bump only the crates that changed, add a `## X.Y.Z` section to `CHANGELOG.md` (it
   becomes the release notes), push, wait for green CI, push tag `vX.Y.Z` (`release.yml` builds the binaries), then
-  `cargo publish` by hand, chip crates before `snes-rs`.
+  `cargo publish` by hand, chip crates before `snes-rs`. GitHub sometimes has no macOS runner and cancels that build
+  (`gh run rerun <id> --failed`). For 0.2.0 it did so three times, so the release was made by hand: CI's Linux and
+  Windows archives plus a local macOS build. A local build must not leak the user's paths: build with
+  `RUSTFLAGS="--remap-path-prefix=$HOME=/build"` and tar with `--uid 0 --gid 0 --uname root --gname wheel`.
 - CI's coverage job runs the tests with nextest and takes 10 to 30 minutes. Locally: `cargo llvm-cov clean --workspace`
   first (stale data gives bogus low numbers), then `cargo llvm-cov --workspace --no-report` and
   `./scripts/check_coverage.sh`, in an rsync'd copy.
@@ -51,7 +58,11 @@ facts are tagged *(verify)* and listed in `docs/verify.md`.
   `SHOW=<test>`, `DUMP=<file>` (SPC RAM). `scripts/dsp6/expect.py` prints the expected checksums;
   `UPDATE_RATCHET=1` rewrites `tests/data/spc_dsp6_failing.txt`.
 - To see what a failing test does, disassemble its code from a dump
-  (`as65c816 disasm --arch spc700 --entry 0x0430 --annotate`). This solved the echo tests quickly.
+  (`as65c816 disasm --arch spc700 --entry 0x0430 --annotate`; `cargo install as65c816`). This solved the echo tests.
+- `Random/envelope` (110 of 111) is parked by the owner; reopen only if asked. Tried without a pass: 192 envelope rule
+  variants, every event clock moved by 1, 2 and 4, and solving its one checksum (6184 ENVX reads, then 61432 echo bytes)
+  for one or two wrong bytes. Hardware gives nothing to compare reading by reading; the likely route is a small test ROM
+  of our own on a real SNES.
 
 ## PPU screenshots
 - `tests/data/ppu_krom_expected.txt` is the floor per demo (`UPDATE_EXPECTED=1` rewrites it); `examples/shot` renders
