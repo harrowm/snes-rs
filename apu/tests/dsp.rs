@@ -161,12 +161,12 @@ fn the_bent_line_step_is_chosen_from_the_level_the_previous_sample_would_have_gi
     b.io.dsp_regs[0x07] = 0x80;
     run(&mut b, 1);
     b.io.dsp_regs[0x07] = 0xFF;
-    run(&mut b, 2); // a write is latched in one sample and acted on in the next
+    run(&mut b, 1); // voice 0 reads GAIN and steps the envelope in the same sample
     assert_eq!(b.io.dsp.voices[0].env, 0x27);
     // From a stored level that is low and a previous level that is too, it adds $20.
     let mut c = gain_rig(0x02);
     c.io.dsp_regs[0x07] = 0xFF;
-    run(&mut c, 2);
+    run(&mut c, 1);
     assert_eq!(c.io.dsp.voices[0].env, 0x40);
 }
 
@@ -383,12 +383,13 @@ fn noise_uses_the_shared_generator_and_ignores_the_sample() {
     // Replay the LFSR and compare.
     let mut n: u16 = 0x4000;
     let mut want = vec![];
-    for _ in 0..60 {
+    for _ in 0..61 {
         n = (n >> 1 & 0x3FFF) | ((n ^ n >> 1) & 1) << 14;
         want.push(n);
     }
     for i in 5..60 {
-        let raw = i32::from((want[i] << 1) as i16 >> 1);
+        // Voice 0's output step shares its clock with the noise update and sees the new value.
+        let raw = i32::from((want[i + 1] << 1) as i16 >> 1);
         let o = (raw * 0x7F0) >> 11;
         let e = (((o * 0x40) >> 6) * 0x7F) >> 7;
         assert_eq!(i32::from(out[i].0), e, "sample {i}");

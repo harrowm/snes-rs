@@ -1,16 +1,5 @@
-Envelope/hidden env 0 at kon
-KON/envx during kon
-KON/hidden env flag during kon
-KON/kon then another kon
-KON/kon then flg.80
-KON/kon then flg.80 then kon
-KON/kon then koff
-KON/kon then set sample's end flg
-Order/noise rate flg.1F
 Random/brr while playing
 Random/echo data
 Random/echo fir
 Random/envelope
-Timing/Misc/28 non
 Timing/Voice/V3 BRR.sample.lsb
-Timing/Voice/V3 adsr1.E0

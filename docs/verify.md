@@ -171,7 +171,7 @@ RAM read and write the DSP makes is an event ([`Ev`]) at a clock of the sample g
 voice, which starts 3 clocks after the previous one; global events are absolute). The defaults are a first guess: the 9-stage voice
 pipeline the test names suggest (V1 SRCN, V2 directory/ADSR/pitch low, V3 header/BRR/gain/pitch high, V4-5 volume, V7 ENDX, V8 OUTX,
 V9 ENVX) and the global clocks the names give (pmon 27, dir/eon/non 28, kon clear 29, flg.1F/koff/kon 30, echo 22-30).
-Status: 95 of 111 pass (V40). Before V38 the runs stopped at frame 9000, before the last six checks, so the counts in V36/V37 (72, 58) include up to five checks that were in fact failing: the true figure before V38 was 67. Earlier history: 72 (V37), 58 at the first search (27 before the rewrite). The event clocks were found by a search over the survey (every single clock tried in turn, kept when more
+Status: 106 of 111 pass (V41). Before V38 the runs stopped at frame 9000, before the last six checks, so the counts in V36/V37 (72, 58) include up to five checks that were in fact failing: the true figure before V38 was 67. Earlier history: 72 (V37), 58 at the first search (27 before the rewrite). The event clocks were found by a search over the survey (every single clock tried in turn, kept when more
 tests passed); `Envelope/hidden env 0 at kon` was lost by it (it needs the envelope at clock 3, which loses 13 others). `tests/spc_dsp6.rs` ratchets the failures. `examples/dsp6survey` lists them (set `TIMING=name=clock,...` to try another table; `SHOW=<test>`
 prints what our DSP made for one test, to compare with the ROM's expected CRC). Open: key-on start address and loop address timing
 (`srcn`, `dir.*`), and the cycles of all other events; see the scan tools in the commit message.
@@ -249,12 +249,18 @@ fails. The key-on sequence, BRR ring and pitch counter followed in V39. *(verify
 - KOFF is acted on per voice too. It is read every sample: the document says every other sample, which fails `Order/koff before env runs`.
   *(verify)*
 
-Open after V40 (`scripts/dsp6/expect.py` gives the expected checksums):
+## V41 S-DSP step S3c does output, KOFF/KON and the envelope (95 -> 106 of 111)
 
-- `KON/envx during kon` expects `0A 0C 0E`, five zeros, `02 04 06`; ours `0C 0E 10`, four zeros, `02 04 06 08`. One more silent sample
-  after a key-on (the document's sequence: the key-on sample still outputs the old voice, then five silent samples), with the start
-  address taken on the first of them and the envelope starting on the last, passes six `KON`/`Envelope` checks but breaks 17 others
-  (`dir.start`, `srcn.start`, pitch, `envelope rates`). A search over 108 combinations of the key-on settings did no better than 84 of
-  111. Delaying `ENVX` alone instead breaks 36. So the voice's output, envelope and `KON` probably have to move to the one step S3c
-  together, with the other event clocks found again. *(verify)*
+Restructured to the document's order, at clock 2 of the voice's step (`Ev::Env`):
 
+- The sample's output is made with the envelope as it stands; then `FLG.7` and an "end, no loop" header release the voice and zero
+  the envelope; then KOFF, KON; then the envelope update. `ENVX` reports the level the output used. The global counter steps at 29.
+- After a key-on the sample itself still outputs the old voice, then five silent samples: the start address is read on the first,
+  one BRR group on each of the next three, and the envelope starts on the last. This replaces the V35 rule that GAIN starts one
+  sample earlier than ADSR.
+- A key-on lets the replaced sample finish the decode it was due, or the preload it was in (`KON/kon decoding when another kon`,
+  `Random/kon pitch`).
+- KOFF is now loaded every other sample, as documented (V40 found otherwise only because of the old order).
+
+Still failing: `Random/brr while playing`, `Random/echo data`, `Random/echo fir`, `Random/envelope`, `Timing/Voice/V3 BRR.sample.lsb`
+(`scripts/dsp6/expect.py` prints the expected checksums). *(verify)*

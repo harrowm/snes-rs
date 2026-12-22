@@ -92,10 +92,8 @@ pub enum Ev {
     SampleLo,
     SampleHi,
     Flg80,
+    /// Step S3c: output, KOFF and KON, then the envelope.
     Env,
-    Out,
-    /// The voice acts on the KON and KOFF values last loaded.
-    Key,
     VolL,
     VolR,
     Mix,
@@ -150,8 +148,6 @@ pub struct Timing {
     pub v0_brr_early: u8,
     /// The first sample after a key-on (counted at the directory step) on which the pitch counter advances.
     pub advance_at: u8,
-    /// The key-on countdown value at which a GAIN-mode voice steps its envelope once (0 = the last silent sample).
-    pub gain_at: u8,
     pub at: [u8; EVENTS],
 }
 
@@ -180,8 +176,7 @@ impl Default for Timing {
         set(&mut at, &[SampleHi], 3);
         set(&mut at, &[DirLoopLo], 1);
         set(&mut at, &[DirLoopHi], 1);
-        set(&mut at, &[Env, Out], 9);
-        set(&mut at, &[Key], 3);
+        set(&mut at, &[Env], 2);
         set(&mut at, &[VolL], 3);
         set(&mut at, &[VolR], 4);
         set(&mut at, &[Mix], 5);
@@ -190,7 +185,7 @@ impl Default for Timing {
         set(&mut at, &[Endx, EnvxStage], 6);
         set(&mut at, &[Outx], 7);
         set(&mut at, &[Envx], 8);
-        set(&mut at, &[Counter], 0);
+        set(&mut at, &[Counter], 29);
         set(&mut at, &[EchoReadL], 22);
         set(&mut at, &[EchoReadR], 23);
         set(&mut at, &[Ffc0], 22);
@@ -210,7 +205,6 @@ impl Default for Timing {
             v0_early: 8,
             v0_brr_early: 5,
             advance_at: 1,
-            gain_at: 0,
             at,
         }
     }
@@ -241,8 +235,6 @@ impl Timing {
         "sample.msb",
         "flg.80",
         "env",
-        "out",
-        "key",
         "voll",
         "volr",
         "mix",
@@ -282,10 +274,6 @@ impl Timing {
     pub fn set(&mut self, name: &str, clock: u8) -> bool {
         if name == "voice_start" {
             self.voice_start = clock;
-            return true;
-        }
-        if name == "gain_at" {
-            self.gain_at = clock;
             return true;
         }
         if name == "advance_at" {
@@ -380,13 +368,12 @@ pub struct Voice {
     preload: u8,
     /// S4 steps since the silence ended (stops at 2).
     running: u8,
-    env_before: i32,
     env_seen: i32,
+    soft_reset: bool,
     endx_set: bool,
     endx_clear: bool,
     /// This voice's last output (15-bit, after the envelope), for pitch modulation.
     pub out: i32,
-    silent: bool,
     lat: Latch,
 }
 
@@ -406,12 +393,11 @@ impl Default for Voice {
             loading: false,
             preload: 3,
             running: 2,
-            env_before: 0,
             env_seen: 0,
+            soft_reset: false,
             endx_set: false,
             endx_clear: false,
             out: 0,
-            silent: false,
             lat: Latch::default(),
         }
     }
@@ -662,15 +648,8 @@ impl Dsp {
             Ev::Header => self.read_header(n, ram),
             Ev::SampleLo => {}
             Ev::SampleHi => self.step_brr(n, ram),
-            Ev::Flg80 => {
-                if regs[0x6C] & 0x80 != 0 {
-                    let v = &mut self.voices[n];
-                    v.mode = Mode::Release;
-                    v.env = 0;
-                }
-            }
-            Ev::Env => self.step_env(n),
-            Ev::Out => self.step_out(n),
+            Ev::Flg80 => self.voices[n].soft_reset = regs[0x6C] & 0x80 != 0,
+            Ev::Env => self.step_s3c(n, ram),
             Ev::VolL => self.voices[n].lat.vol_l = regs[base] as i8,
             Ev::VolR => self.voices[n].lat.vol_r = regs[base + 1] as i8,
             Ev::Mix => {
@@ -732,21 +711,16 @@ impl Dsp {
                 }
             }
             // KON is loaded every other sample and KOFF every sample; each voice acts on them at its own step.
-            Ev::Koff => self.l_koff = regs[0x5C],
+            // KOFF and KON are loaded every other sample; each voice acts on them in its step S3c.
+            Ev::Koff => {
+                if self.samples & 1 == 0 {
+                    self.l_koff = regs[0x5C];
+                }
+            }
             Ev::Kon => {
                 if self.samples & 1 == 0 {
                     self.l_kon = self.kon_latch;
                     self.kon_do = self.l_kon;
-                }
-            }
-            Ev::Key => {
-                let (kon, koff) = (self.kon_do & bit, self.l_koff & bit);
-                self.kon_do &= !bit;
-                if koff != 0 {
-                    self.voices[n].mode = Mode::Release;
-                }
-                if kon != 0 {
-                    Self::key_on(&mut self.voices[n]);
                 }
             }
             Ev::EchoReadL | Ev::EchoReadR => {
@@ -859,14 +833,10 @@ impl Dsp {
     /// sample) is noticed: "end, no loop" ends the voice at once.
     fn read_header(&mut self, n: usize, ram: &[u8]) {
         let v = &mut self.voices[n];
-        if v.loading || v.kon_delay > 3 {
+        if v.loading {
             return;
         }
         v.hdr = rd(ram, v.addr);
-        if v.hdr & 3 == 1 {
-            v.mode = Mode::Release;
-            v.env = 0;
-        }
     }
 
     /// Step S4: decode a group of four samples if one is due, and move the interpolation position on.
@@ -874,6 +844,10 @@ impl Dsp {
     fn step_brr(&mut self, n: usize, ram: &[u8]) {
         let v = &mut self.voices[n];
         if v.loading {
+            return;
+        }
+        // Nothing on the key-on sample or the first silent one.
+        if v.kon_delay > 3 {
             return;
         }
         if v.preload < 3 {
@@ -942,26 +916,49 @@ impl Dsp {
         }
     }
 
-    /// The envelope step, or the silent samples after a key-on.
-    fn step_env(&mut self, n: usize) {
+    /// Step S3c, in the hardware's order: this sample's output (with the envelope as it stands), KOFF and KON,
+    /// then the envelope update.
+    fn step_s3c(&mut self, n: usize, ram: &[u8]) {
+        self.step_out(n);
+        let used = self.voices[n].env;
+        let v = &mut self.voices[n];
+        if v.soft_reset || (!v.loading && v.hdr & 3 == 1) {
+            v.mode = Mode::Release;
+            v.env = 0;
+        }
+        let bit = 1u8 << n;
+        if self.l_koff & bit != 0 {
+            self.voices[n].mode = Mode::Release;
+        }
+        let kon = self.kon_do & bit != 0;
+        self.kon_do &= !bit;
+        // A key-on lets the sample it replaces finish the decode it was due (or the one it was preloading): the new
+        // sample's first filtered block sees it at the end of the ring.
+        if kon {
+            let old = &self.voices[n];
+            if !old.loading && (old.preload < 3 || old.interp >= 0x4000) {
+                self.decode_group(n, ram);
+            }
+        }
         let mut v = core::mem::take(&mut self.voices[n]);
-        v.env_before = v.env;
-        v.silent = false;
-        if v.kon_delay > 0 {
-            // The start address is the one read on the sample the countdown reaches 4.
-            if v.loading && v.kon_delay <= 4 {
+        if kon {
+            Self::key_on(&mut v);
+        } else if v.kon_delay > 0 {
+            // The start address is the one read on the first silent sample.
+            if v.loading && v.kon_delay <= 5 {
                 v.loading = false;
                 v.addr = v.lat.start;
             }
             v.kon_delay -= 1;
-            v.silent = true;
-            if v.kon_delay == self.timing.gain_at && v.lat.adsr0_80 == 0 {
+            // The envelope starts on the last silent sample.
+            if v.kon_delay == 0 {
                 self.envelope(&mut v);
             }
         } else {
             self.envelope(&mut v);
         }
-        v.env_seen = v.env;
+        // ENVX reports the level this sample's output used.
+        v.env_seen = used;
         self.voices[n] = v;
     }
 
@@ -970,29 +967,22 @@ impl Dsp {
         let non = self.l_non & (1 << n) != 0;
         let noise = self.noise;
         let v = &mut self.voices[n];
-        let mut out = 0i32;
-        if !v.silent {
-            let raw = if non {
-                i32::from((noise << 1) as i16 >> 1)
-            } else {
-                let first = usize::from(v.buf_pos) + usize::from(v.interp >> 12);
-                let at = |j: usize| i32::from(v.ring[(first + j) % 12]);
-                let i = usize::from(v.interp >> 4 & 0xFF);
-                let g = |x: usize| i32::from(GAUSS[x]);
-                let mut s = (g(0xFF - i) * at(0)) >> 10;
-                s += (g(0x1FF - i) * at(1)) >> 10;
-                s += (g(0x100 + i) * at(2)) >> 10;
-                s = i32::from(s as i16);
-                s += (g(i) * at(3)) >> 10;
-                clamp16(s) >> 1
-            };
-            let env = if v.mode == Mode::Release {
-                v.env_before
-            } else {
-                v.env
-            };
-            out = (raw * env) >> 11;
-        }
+        let raw = if non {
+            i32::from((noise << 1) as i16 >> 1)
+        } else {
+            let first = usize::from(v.buf_pos) + usize::from(v.interp >> 12);
+            let at = |j: usize| i32::from(v.ring[(first + j) % 12]);
+            let i = usize::from(v.interp >> 4 & 0xFF);
+            let g = |x: usize| i32::from(GAUSS[x]);
+            let mut s = (g(0xFF - i) * at(0)) >> 10;
+            s += (g(0x1FF - i) * at(1)) >> 10;
+            s += (g(0x100 + i) * at(2)) >> 10;
+            s = i32::from(s as i16);
+            s += (g(i) * at(3)) >> 10;
+            clamp16(s) >> 1
+        };
+        let out = (raw * v.env) >> 11;
+
         v.out = out;
         v.lat.out = out;
     }
@@ -1093,8 +1083,6 @@ const ALL_EVENTS: [Ev; EVENTS] = [
     Ev::SampleHi,
     Ev::Flg80,
     Ev::Env,
-    Ev::Out,
-    Ev::Key,
     Ev::VolL,
     Ev::VolR,
     Ev::Mix,
